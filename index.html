@@ -137,8 +137,8 @@
 
     /* Transcript Feed */
     .transcript-container {
-      min-height: 380px;
-      max-height: 480px;
+      min-height: 360px;
+      max-height: 460px;
       overflow-y: auto;
       padding-right: 4px;
     }
@@ -248,6 +248,7 @@
 
           <div class="text-center py-3">
             <div id="timerDisplay" class="timer-display">00:00:00</div>
+            <div id="micHealthText" class="text-muted mt-1" style="font-size: 0.72rem;">Mikrofon siaga</div>
           </div>
 
           <div class="d-flex gap-2">
@@ -258,6 +259,10 @@
               <i class="fas fa-stop me-2"></i>Hentikan
             </button>
           </div>
+
+          <button id="btnRefreshMic" type="button" class="btn btn-sm btn-outline-secondary text-info border-secondary w-100 mt-2 d-none" onclick="forceRefreshRecognition(true)">
+            <i class="fas fa-sync-alt me-1"></i> Pancing / Segarkan Mic
+          </button>
         </div>
 
         <!-- Card Peserta & Pembicara -->
@@ -306,6 +311,9 @@
               Belum ada percakapan. Klik tombol Mulai Rekam untuk mendengarkan.
             </div>
           </div>
+
+          <!-- Area Teks Sementara (Interim) Terpisah Agar Ringan -->
+          <div id="interimPreviewBox" class="mt-2"></div>
 
           <!-- Quick Manual Input -->
           <div class="input-group mt-3">
@@ -382,10 +390,14 @@
   <script>
     const STORAGE_KEY = 'notulensi_studio_pro_v2';
     const DEFAULT_SPEAKERS = ['Budi (Host)', 'Siti (Notulis)', 'Andi'];
+    const STALL_TIMEOUT_MS = 14000;
 
     let recognition;
     let restartTimeout = null;
+    let watchdogInterval = null;
     let isRecognitionRunning = false;
+    let lastActivityTimestamp = 0;
+
     let currentSessionId = '';
     let meetingHistory = [];
 
@@ -418,6 +430,13 @@
       const now = new Date();
       const offset = now.getTimezoneOffset() * 60000;
       return new Date(now - offset).toISOString().slice(0, 10);
+    }
+
+    function setMicHealth(msg, isAlert = false) {
+      const el = document.getElementById('micHealthText');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = isAlert ? 'text-warning mt-1' : 'text-muted mt-1';
     }
 
     function buildSessionSnapshot(id) {
@@ -456,6 +475,7 @@
 
       updateSpeakerButtons();
       renderTranscriptBox();
+      renderInterimBox();
       renderTasks();
       renderHistoryList();
     }
@@ -540,6 +560,7 @@
 
       updateSpeakerButtons();
       renderTranscriptBox();
+      renderInterimBox();
       renderTasks();
       renderHistoryList();
     }
@@ -582,6 +603,7 @@
           meetingHistory = [buildSessionSnapshot(fallbackId)];
           updateSpeakerButtons();
           renderTranscriptBox();
+          renderInterimBox();
           renderTasks();
         }
       }
@@ -697,7 +719,7 @@
       syncCurrentSessionToHistory();
     }
 
-    // Speech Recognition API dengan jeda restart terukur agar sesi mikrofon lebih stabil
+    // Speech Recognition + Watchdog Anti-Macet
     function safeStartRecognition() {
       if (!recognition || !isRecording || isRecognitionRunning) return;
       clearTimeout(restartTimeout);
@@ -712,6 +734,40 @@
       }
     }
 
+    function forceRefreshRecognition(manualTrigger = false) {
+      if (!recognition || !isRecording) return;
+      clearTimeout(restartTimeout);
+      currentInterim = '';
+      renderInterimBox();
+      if (manualTrigger) {
+        setMicHealth('Menyegarkan sesi mikrofon...', true);
+      }
+      try {
+        recognition.abort();
+      } catch (_) {
+        isRecognitionRunning = false;
+        restartTimeout = setTimeout(() => safeStartRecognition(), 300);
+      }
+    }
+
+    function startWatchdog() {
+      clearInterval(watchdogInterval);
+      lastActivityTimestamp = Date.now();
+      watchdogInterval = setInterval(() => {
+        if (!isRecording) return;
+        const idleMs = Date.now() - lastActivityTimestamp;
+        if (!isRecognitionRunning || idleMs > STALL_TIMEOUT_MS) {
+          lastActivityTimestamp = Date.now();
+          setMicHealth('Sesi terdeteksi diam, menyegarkan otomatis...', true);
+          forceRefreshRecognition(false);
+        }
+      }, 4000);
+    }
+
+    function stopWatchdog() {
+      clearInterval(watchdogInterval);
+    }
+
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       recognition = new SpeechRecognition();
@@ -721,13 +777,16 @@
 
       recognition.onstart = function() {
         isRecognitionRunning = true;
+        lastActivityTimestamp = Date.now();
         if (isRecording) {
           document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
           document.getElementById('statusBadge').innerHTML = '● Merekam';
+          setMicHealth('Mikrofon aktif mendengarkan');
         }
       };
 
       recognition.onresult = function(event) {
+        lastActivityTimestamp = Date.now();
         let interimTranscript = '';
         let hasFinalUpdate = false;
 
@@ -750,8 +809,9 @@
           }
         }
         currentInterim = interimTranscript;
-        renderTranscriptBox();
+        renderInterimBox();
         if (hasFinalUpdate) {
+          renderTranscriptBox();
           syncCurrentSessionToHistory();
         }
       };
@@ -762,27 +822,56 @@
           isRecording = false;
           isRecognitionRunning = false;
           clearTimeout(restartTimeout);
+          stopWatchdog();
           stopTimer();
           document.getElementById('btnStop').classList.add('d-none');
           document.getElementById('btnStart').classList.remove('d-none');
+          document.getElementById('btnRefreshMic').classList.add('d-none');
           document.getElementById('statusBadge').className = 'badge bg-secondary rounded-pill px-2 py-1';
           document.getElementById('statusBadge').innerHTML = '● Siap';
+          setMicHealth('Akses mikrofon ditolak', true);
           alert('Akses mikrofon ditolak! Izinkan mikrofon pada ikon di bilah alamat browser.');
         } else if (event.error === 'audio-capture') {
-          alert('Mikrofon tidak terdeteksi atau sedang digunakan aplikasi lain.');
+          setMicHealth('Mikrofon tidak terdeteksi / sedang dipakai', true);
+        } else if (event.error === 'network') {
+          setMicHealth('Koneksi speech tersendat, mencoba ulang...', true);
         }
       };
 
       recognition.onend = function() {
         isRecognitionRunning = false;
         currentInterim = '';
-        renderTranscriptBox();
+        renderInterimBox();
         if (isRecording) {
+          setMicHealth('Menyambungkan ulang mikrofon...');
           restartTimeout = setTimeout(() => {
             safeStartRecognition();
-          }, 600);
+          }, 500);
         }
       };
+    }
+
+    function renderInterimBox() {
+      const interimBox = document.getElementById('interimPreviewBox');
+      const searchVal = document.getElementById('searchInput').value.toLowerCase();
+      if (!currentInterim || searchVal) {
+        interimBox.innerHTML = '';
+        return;
+      }
+
+      const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      const initial = activeSpeaker.charAt(0).toUpperCase();
+      interimBox.innerHTML = `
+        <div class="transcript-card border-info mb-0 py-2">
+          <div class="d-flex justify-content-between align-items-center">
+            <div class="d-flex align-items-center gap-2">
+              <span class="speaker-avatar bg-info">${escapeHtml(initial)}</span>
+              <span class="transcript-speaker-name text-info">${escapeHtml(activeSpeaker)} <small class="fst-italic opacity-75">(berbicara...)</small></span>
+            </div>
+            <span class="transcript-time">${escapeHtml(timeNow)}</span>
+          </div>
+          <div class="transcript-text text-white-50 mt-1">${escapeHtml(currentInterim)}</div>
+        </div>`;
     }
 
     // Edit Entri Transkrip & Pembicara Secara Real-Time
@@ -886,24 +975,9 @@
         }
       });
       
-      if (currentInterim && !searchVal) {
-        const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-        const initial = activeSpeaker.charAt(0).toUpperCase();
-        htmlContent += `
-          <div class="transcript-card border-info">
-            <div class="d-flex justify-content-between align-items-center">
-              <div class="d-flex align-items-center gap-2">
-                <span class="speaker-avatar bg-info">${escapeHtml(initial)}</span>
-                <span class="transcript-speaker-name text-info">${escapeHtml(activeSpeaker)} <small class="fst-italic opacity-75">(berbicara...)</small></span>
-              </div>
-              <span class="transcript-time">${escapeHtml(timeNow)}</span>
-            </div>
-            <div class="transcript-text text-white-50">${escapeHtml(currentInterim)}</div>
-          </div>`;
-      }
-      
       box.innerHTML = htmlContent || `<div class="text-center text-muted py-5"><i class="fas fa-search fs-3 d-block mb-2 opacity-25"></i>Tidak ada hasil percakapan.</div>`;
       document.getElementById('entryCount').textContent = `${transcriptEntries.length} Entri • Klik ikon pensil untuk edit`;
+      renderInterimBox();
       if (shouldAutoScroll) {
         box.scrollTop = box.scrollHeight;
       }
@@ -963,9 +1037,12 @@
       isRecording = true;
       document.getElementById('btnStart').classList.add('d-none');
       document.getElementById('btnStop').classList.remove('d-none');
+      document.getElementById('btnRefreshMic').classList.remove('d-none');
       document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
       document.getElementById('statusBadge').innerHTML = '● Merekam';
+      setMicHealth('Menghubungkan ke mikrofon...');
       startTimer();
+      startWatchdog();
       safeStartRecognition();
     }
 
@@ -973,18 +1050,21 @@
       isRecording = false;
       isRecognitionRunning = false;
       clearTimeout(restartTimeout);
+      stopWatchdog();
       if (recognition) {
         try { recognition.abort(); } catch (e) {
           try { recognition.stop(); } catch (_) {}
         }
       }
       currentInterim = '';
-      renderTranscriptBox();
+      renderInterimBox();
       stopTimer();
       document.getElementById('btnStop').classList.add('d-none');
       document.getElementById('btnStart').classList.remove('d-none');
+      document.getElementById('btnRefreshMic').classList.add('d-none');
       document.getElementById('statusBadge').className = 'badge bg-success rounded-pill px-2 py-1';
       document.getElementById('statusBadge').innerHTML = '✓ Selesai';
+      setMicHealth('Perekaman dihentikan');
     }
 
     function clearTranscript() {
@@ -996,6 +1076,7 @@
         secondsElapsed = 0;
         document.getElementById('timerDisplay').textContent = '00:00:00';
         renderTranscriptBox();
+        renderInterimBox();
         renderTasks();
         syncCurrentSessionToHistory();
       }
