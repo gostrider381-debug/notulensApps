@@ -54,6 +54,7 @@
     .btn-export-doc { background-color: #1e3a8a; color: #60a5fa; border: 1px solid #1e40af; }
     .btn-export-pdf { background-color: #881337; color: #f43f5e; border: 1px solid #9f1239; }
     .btn-copy { background-color: #064e3b; color: #34d399; border: 1px solid #065f46; }
+    .btn-new-session { background-color: #172554; color: #38bdf8; border: 1px solid #0369a1; }
     .btn-action-top { border-radius: 6px; font-size: 0.8rem; font-weight: 500; padding: 6px 12px; }
     .btn-action-top:hover { opacity: 0.9; }
 
@@ -168,6 +169,19 @@
       line-height: 1.5;
     }
 
+    /* History List */
+    .history-item {
+      background-color: #161e2e;
+      border: 1px solid #1f2937;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+
+    .history-item.active-session {
+      border-color: #0284c7;
+    }
+
     /* Custom Scrollbar */
     ::-webkit-scrollbar { width: 6px; }
     ::-webkit-scrollbar-track { background: var(--bg-main); }
@@ -189,12 +203,13 @@
     </div>
 
     <!-- Top Action Buttons -->
-    <div class="d-flex align-items-center gap-2 mt-2 mt-md-0">
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-2 mt-md-0">
+      <button class="btn btn-action-top btn-new-session" onclick="saveAndStartNewMeeting()"><i class="fas fa-folder-plus me-1"></i> Simpan & Rapat Baru</button>
       <button class="btn btn-action-top btn-export-txt" onclick="exportToTxt()"><i class="fas fa-file-alt me-1"></i> TXT</button>
       <button class="btn btn-action-top btn-export-doc" onclick="exportToWord()"><i class="fas fa-file-word me-1"></i> DOCX</button>
       <button class="btn btn-action-top btn-export-pdf" onclick="window.print()"><i class="fas fa-print me-1"></i> PDF</button>
       <button class="btn btn-action-top btn-copy" onclick="copyTranscript()"><i class="fas fa-copy me-1"></i> Salin</button>
-      <button class="btn btn-action-top text-muted" onclick="clearTranscript()" title="Reset"><i class="fas fa-undo"></i></button>
+      <button class="btn btn-action-top text-muted" onclick="clearTranscript()" title="Reset Sesi Aktif"><i class="fas fa-undo"></i></button>
     </div>
   </header>
 
@@ -281,7 +296,7 @@
         </div>
       </div>
 
-      <!-- KOLOM KANAN: Detail, Agenda, Keputusan & Action Items -->
+      <!-- KOLOM KANAN: Detail, Agenda, Keputusan, Action Items & Riwayat -->
       <div class="col-lg-4">
         
         <!-- Detail & Agenda -->
@@ -290,17 +305,17 @@
           
           <div class="mb-2">
             <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Topik Rapat / Judul</label>
-            <input type="text" id="meetingTitle" class="form-control form-control-dark" placeholder="Rapat Koordinasi Tim">
+            <input type="text" id="meetingTitle" class="form-control form-control-dark" placeholder="Rapat Koordinasi Tim" oninput="syncCurrentSessionToHistory()">
           </div>
 
           <div class="row g-2">
             <div class="col-6">
               <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Tanggal</label>
-              <input type="date" id="meetingDate" class="form-control form-control-dark">
+              <input type="date" id="meetingDate" class="form-control form-control-dark" onchange="syncCurrentSessionToHistory()">
             </div>
             <div class="col-6">
               <label class="form-label text-muted mb-1" style="font-size: 0.75rem;">Lokasi / Ruang</label>
-              <input type="text" id="meetingLocation" class="form-control form-control-dark" placeholder="Ruang Utama / Zoom">
+              <input type="text" id="meetingLocation" class="form-control form-control-dark" placeholder="Ruang Utama / Zoom" oninput="syncCurrentSessionToHistory()">
             </div>
           </div>
         </div>
@@ -308,11 +323,11 @@
         <!-- Poin Keputusan -->
         <div class="card card-dark p-3 mb-3">
           <span class="card-title-header text-white mb-2"><i class="fas fa-bookmark text-warning"></i> Poin Keputusan / Ringkasan</span>
-          <textarea id="meetingNotes" class="form-control form-control-dark" rows="4" placeholder="Tuliskan kesimpulan ringkas atau poin utama hasil keputusan rapat di sini..."></textarea>
+          <textarea id="meetingNotes" class="form-control form-control-dark" rows="3" placeholder="Tuliskan kesimpulan ringkas atau poin utama hasil keputusan rapat di sini..." oninput="syncCurrentSessionToHistory()"></textarea>
         </div>
 
         <!-- Action Items -->
-        <div class="card card-dark p-3">
+        <div class="card card-dark p-3 mb-3">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <span class="card-title-header text-white"><i class="fas fa-check-circle text-success"></i> Action Items (Tindak Lanjut)</span>
             <span id="taskCount" class="text-muted" style="font-size: 0.75rem;">0 Tugas</span>
@@ -323,8 +338,19 @@
             <button class="btn btn-outline-secondary text-success border-secondary" type="button" onclick="addTask()"><i class="fas fa-plus"></i></button>
           </div>
 
-          <div id="taskList" class="py-2">
-            <div class="text-center text-muted fst-italic py-3" style="font-size: 0.8rem;">Belum ada action item.</div>
+          <div id="taskList" class="py-1">
+            <div class="text-center text-muted fst-italic py-2" style="font-size: 0.8rem;">Belum ada action item.</div>
+          </div>
+        </div>
+
+        <!-- Riwayat Rapat -->
+        <div class="card card-dark p-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="card-title-header text-white"><i class="fas fa-history text-info"></i> Riwayat Rapat</span>
+            <span id="historyCount" class="text-muted" style="font-size: 0.75rem;">0 Sesi</span>
+          </div>
+          <div id="historyList" style="max-height: 210px; overflow-y: auto;">
+            <div class="text-center text-muted fst-italic py-2" style="font-size: 0.8rem;">Belum ada riwayat rapat tersimpan.</div>
           </div>
         </div>
 
@@ -335,33 +361,256 @@
 
   <!-- JavaScript Logika Aplikasi -->
   <script>
+    const STORAGE_KEY = 'notulensi_studio_pro_v2';
+    const DEFAULT_SPEAKERS = ['Budi (Host)', 'Siti (Notulis)', 'Andi'];
+
     let recognition;
+    let restartTimeout = null;
+    let isRecognitionRunning = false;
+    let currentSessionId = '';
+    let meetingHistory = [];
+
     let transcriptEntries = []; 
     let actionItems = [];
     let currentInterim = '';
     let isRecording = false;
     let activeSpeaker = 'Budi (Host)';
-    let participantsArray = ['Budi (Host)', 'Siti (Notulis)', 'Andi'];
+    let participantsArray = [...DEFAULT_SPEAKERS];
     let timerInterval;
     let secondsElapsed = 0;
 
-    // Set Default Date
-    document.getElementById('meetingDate').valueAsDate = new Date();
+    function formatDuration(totalSeconds) {
+      const hrs = String(Math.floor(totalSeconds / 3600)).padStart(2, '0');
+      const mins = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
+      const secs = String(totalSeconds % 60).padStart(2, '0');
+      return `${hrs}:${mins}:${secs}`;
+    }
+
+    function getTodayDateString() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset() * 60000;
+      return new Date(now - offset).toISOString().slice(0, 10);
+    }
+
+    function buildSessionSnapshot(id) {
+      return {
+        id,
+        updatedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+        title: document.getElementById('meetingTitle').value.trim(),
+        date: document.getElementById('meetingDate').value || getTodayDateString(),
+        location: document.getElementById('meetingLocation').value.trim(),
+        notes: document.getElementById('meetingNotes').value,
+        transcriptEntries: JSON.parse(JSON.stringify(transcriptEntries)),
+        actionItems: [...actionItems],
+        activeSpeaker,
+        participantsArray: [...participantsArray],
+        secondsElapsed
+      };
+    }
+
+    function applySessionSnapshot(session) {
+      currentSessionId = session.id;
+      transcriptEntries = Array.isArray(session.transcriptEntries) ? session.transcriptEntries : [];
+      actionItems = Array.isArray(session.actionItems) ? session.actionItems : [];
+      participantsArray = Array.isArray(session.participantsArray) && session.participantsArray.length > 0
+        ? session.participantsArray
+        : [...DEFAULT_SPEAKERS];
+      activeSpeaker = session.activeSpeaker || participantsArray[0];
+      secondsElapsed = typeof session.secondsElapsed === 'number' ? session.secondsElapsed : 0;
+
+      document.getElementById('meetingTitle').value = session.title || '';
+      document.getElementById('meetingDate').value = session.date || getTodayDateString();
+      document.getElementById('meetingLocation').value = session.location || '';
+      document.getElementById('meetingNotes').value = session.notes || '';
+      document.getElementById('timerDisplay').textContent = formatDuration(secondsElapsed);
+      currentInterim = '';
+
+      updateSpeakerButtons();
+      renderTranscriptBox();
+      renderTasks();
+      renderHistoryList();
+    }
+
+    function persistStorage() {
+      try {
+        const payload = {
+          currentSessionId,
+          meetingHistory
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch (e) {
+        console.error('Gagal menyimpan data ke localStorage:', e);
+      }
+    }
+
+    function syncCurrentSessionToHistory() {
+      if (!currentSessionId) return;
+      const snapshot = buildSessionSnapshot(currentSessionId);
+      const idx = meetingHistory.findIndex(item => item.id === currentSessionId);
+      if (idx >= 0) {
+        meetingHistory[idx] = snapshot;
+      } else {
+        meetingHistory.unshift(snapshot);
+      }
+      persistStorage();
+      renderHistoryList();
+    }
+
+    function loadFromLocalStorage() {
+      const today = getTodayDateString();
+      document.getElementById('meetingDate').value = today;
+
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed.meetingHistory) && parsed.meetingHistory.length > 0) {
+            meetingHistory = parsed.meetingHistory;
+            const activeSession = meetingHistory.find(s => s.id === parsed.currentSessionId) || meetingHistory[0];
+            applySessionSnapshot(activeSession);
+            return;
+          }
+        }
+      } catch (e) {
+        console.error('Gagal memuat riwayat dari localStorage:', e);
+      }
+
+      const initialId = 'rapat_' + Date.now();
+      currentSessionId = initialId;
+      meetingHistory = [buildSessionSnapshot(initialId)];
+      persistStorage();
+      renderHistoryList();
+    }
+
+    function saveAndStartNewMeeting() {
+      if (isRecording) {
+        stopRecording();
+      }
+      syncCurrentSessionToHistory();
+
+      const newId = 'rapat_' + Date.now();
+      currentSessionId = newId;
+      transcriptEntries = [];
+      actionItems = [];
+      currentInterim = '';
+      participantsArray = [...DEFAULT_SPEAKERS];
+      activeSpeaker = DEFAULT_SPEAKERS[0];
+      secondsElapsed = 0;
+
+      document.getElementById('meetingTitle').value = '';
+      document.getElementById('meetingDate').value = getTodayDateString();
+      document.getElementById('meetingLocation').value = '';
+      document.getElementById('meetingNotes').value = '';
+      document.getElementById('searchInput').value = '';
+      document.getElementById('timerDisplay').textContent = '00:00:00';
+
+      const newSnapshot = buildSessionSnapshot(newId);
+      meetingHistory.unshift(newSnapshot);
+      persistStorage();
+
+      updateSpeakerButtons();
+      renderTranscriptBox();
+      renderTasks();
+      renderHistoryList();
+    }
+
+    function loadHistorySession(sessionId) {
+      if (sessionId === currentSessionId) return;
+      if (isRecording) {
+        stopRecording();
+      }
+      syncCurrentSessionToHistory();
+
+      const target = meetingHistory.find(s => s.id === sessionId);
+      if (target) {
+        applySessionSnapshot(target);
+        persistStorage();
+      }
+    }
+
+    function deleteHistorySession(sessionId) {
+      if (!confirm('Hapus rapat ini dari riwayat?')) return;
+      meetingHistory = meetingHistory.filter(s => s.id !== sessionId);
+
+      if (sessionId === currentSessionId) {
+        if (meetingHistory.length > 0) {
+          applySessionSnapshot(meetingHistory[0]);
+        } else {
+          const fallbackId = 'rapat_' + Date.now();
+          currentSessionId = fallbackId;
+          transcriptEntries = [];
+          actionItems = [];
+          participantsArray = [...DEFAULT_SPEAKERS];
+          activeSpeaker = DEFAULT_SPEAKERS[0];
+          secondsElapsed = 0;
+          document.getElementById('meetingTitle').value = '';
+          document.getElementById('meetingDate').value = getTodayDateString();
+          document.getElementById('meetingLocation').value = '';
+          document.getElementById('meetingNotes').value = '';
+          document.getElementById('timerDisplay').textContent = '00:00:00';
+          meetingHistory = [buildSessionSnapshot(fallbackId)];
+          updateSpeakerButtons();
+          renderTranscriptBox();
+          renderTasks();
+        }
+      }
+
+      persistStorage();
+      renderHistoryList();
+    }
+
+    function renderHistoryList() {
+      const container = document.getElementById('historyList');
+      document.getElementById('historyCount').textContent = `${meetingHistory.length} Sesi`;
+
+      if (meetingHistory.length === 0) {
+        container.innerHTML = `<div class="text-center text-muted fst-italic py-2" style="font-size: 0.8rem;">Belum ada riwayat rapat tersimpan.</div>`;
+        return;
+      }
+
+      container.innerHTML = '';
+      meetingHistory.forEach(session => {
+        const isCurrent = session.id === currentSessionId;
+        const displayTitle = session.title ? session.title : 'Rapat Tanpa Judul';
+        const entryTotal = Array.isArray(session.transcriptEntries) ? session.transcriptEntries.length : 0;
+
+        container.innerHTML += `
+          <div class="history-item ${isCurrent ? 'active-session' : ''}">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <div class="text-truncate">
+                <div class="fw-semibold text-white text-truncate" style="font-size: 0.85rem;">
+                  ${displayTitle} ${isCurrent ? '<span class="badge bg-info text-dark ms-1" style="font-size:0.65rem;">Aktif</span>' : ''}
+                </div>
+                <div class="text-muted" style="font-size: 0.72rem;">
+                  ${session.date || '-'} • ${entryTotal} Entri • ${formatDuration(session.secondsElapsed || 0)}
+                </div>
+              </div>
+              <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                ${!isCurrent ? `<button class="btn btn-sm btn-outline-info py-0 px-2" style="font-size:0.72rem;" onclick="loadHistorySession('${session.id}')">Buka</button>` : ''}
+                <button class="btn btn-sm btn-outline-danger border-0 py-0 px-1" title="Hapus" onclick="deleteHistorySession('${session.id}')">
+                  <i class="fas fa-trash-alt" style="font-size:0.75rem;"></i>
+                </button>
+              </div>
+            </div>
+          </div>`;
+      });
+    }
 
     // Timer Function
     function startTimer() {
-      secondsElapsed = 0;
+      clearInterval(timerInterval);
       timerInterval = setInterval(() => {
         secondsElapsed++;
-        const hrs = String(Math.floor(secondsElapsed / 3600)).padStart(2, '0');
-        const mins = String(Math.floor((secondsElapsed % 3600) / 60)).padStart(2, '0');
-        const secs = String(secondsElapsed % 60).padStart(2, '0');
-        document.getElementById('timerDisplay').textContent = `${hrs}:${mins}:${secs}`;
+        document.getElementById('timerDisplay').textContent = formatDuration(secondsElapsed);
+        if (secondsElapsed % 5 === 0) {
+          syncCurrentSessionToHistory();
+        }
       }, 1000);
     }
 
     function stopTimer() {
       clearInterval(timerInterval);
+      syncCurrentSessionToHistory();
     }
 
     // Participants Management
@@ -372,17 +621,20 @@
         participantsArray.push(name);
         input.value = '';
         updateSpeakerButtons();
+        syncCurrentSessionToHistory();
       }
     }
 
     function handleParticipantKey(e) { if (e.key === 'Enter') addParticipant(); }
 
     function removeParticipant(name) {
+      if (participantsArray.length <= 1) return;
       participantsArray = participantsArray.filter(p => p !== name);
-      if (activeSpeaker === name && participantsArray.length > 0) {
-        setActiveSpeaker(participantsArray[0]);
+      if (activeSpeaker === name) {
+        activeSpeaker = participantsArray[0];
       }
       updateSpeakerButtons();
+      syncCurrentSessionToHistory();
     }
 
     function updateSpeakerButtons() {
@@ -395,20 +647,40 @@
         btn.className = name === activeSpeaker ? 'speaker-pill active' : 'speaker-pill';
         
         const initial = name.charAt(0).toUpperCase();
-        btn.innerHTML = `<span class="speaker-avatar">${initial}</span> ${name} <i class="fas fa-times ms-1 opacity-50" onclick="event.stopPropagation(); removeParticipant('${name}')"></i>`;
+        const deleteBtnHtml = participantsArray.length > 1
+          ? `<i class="fas fa-times ms-1 opacity-50" onclick="event.stopPropagation(); removeParticipant('${name.replace(/'/g, "\\'")}')"></i>`
+          : '';
+        btn.innerHTML = `<span class="speaker-avatar">${initial}</span> ${name} ${deleteBtnHtml}`;
         
         btn.onclick = function() { setActiveSpeaker(name); };
         container.appendChild(btn);
       });
+
+      document.getElementById('currentSpeakerDisplay').textContent = activeSpeaker;
     }
 
     function setActiveSpeaker(name) {
       activeSpeaker = name;
       document.getElementById('currentSpeakerDisplay').textContent = name;
       updateSpeakerButtons();
+      syncCurrentSessionToHistory();
     }
 
-    // Speech Recognition API
+    // Speech Recognition API dengan jeda restart terukur agar sesi mikrofon lebih stabil
+    function safeStartRecognition() {
+      if (!recognition || !isRecording || isRecognitionRunning) return;
+      clearTimeout(restartTimeout);
+      try {
+        recognition.start();
+      } catch (e) {
+        restartTimeout = setTimeout(() => {
+          if (isRecording && !isRecognitionRunning) {
+            try { recognition.start(); } catch (_) {}
+          }
+        }, 700);
+      }
+    }
+
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       recognition = new SpeechRecognition();
@@ -416,8 +688,18 @@
       recognition.interimResults = true;
       recognition.lang = 'id-ID';
 
+      recognition.onstart = function() {
+        isRecognitionRunning = true;
+        if (isRecording) {
+          document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
+          document.getElementById('statusBadge').innerHTML = '● Merekam';
+        }
+      };
+
       recognition.onresult = function(event) {
         let interimTranscript = '';
+        let hasFinalUpdate = false;
+
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           if (event.results[i].isFinal) {
             const text = event.results[i][0].transcript.trim();
@@ -425,13 +707,12 @@
             
             if (text) {
               const lastEntry = transcriptEntries[transcriptEntries.length - 1];
-              // Jika orang yang sama berbicara, sambung teksnya di baris yang sama. 
-              // Jika berganti pembicara, otomatis membuat baris/kartu baru di bawahnya.
               if (lastEntry && lastEntry.speaker === activeSpeaker) {
                 lastEntry.text += ' ' + text;
               } else {
                 transcriptEntries.push({ speaker: activeSpeaker, time: timeNow, text: text });
               }
+              hasFinalUpdate = true;
             }
           } else {
             interimTranscript += event.results[i][0].transcript;
@@ -439,10 +720,37 @@
         }
         currentInterim = interimTranscript;
         renderTranscriptBox();
+        if (hasFinalUpdate) {
+          syncCurrentSessionToHistory();
+        }
+      };
+
+      recognition.onerror = function(event) {
+        console.warn('Speech recognition error:', event.error);
+        if (event.error === 'not-allowed') {
+          isRecording = false;
+          isRecognitionRunning = false;
+          clearTimeout(restartTimeout);
+          stopTimer();
+          document.getElementById('btnStop').classList.add('d-none');
+          document.getElementById('btnStart').classList.remove('d-none');
+          document.getElementById('statusBadge').className = 'badge bg-secondary rounded-pill px-2 py-1';
+          document.getElementById('statusBadge').innerHTML = '● Siap';
+          alert('Akses mikrofon ditolak! Izinkan mikrofon pada ikon di bilah alamat browser.');
+        } else if (event.error === 'audio-capture') {
+          alert('Mikrofon tidak terdeteksi atau sedang digunakan aplikasi lain.');
+        }
       };
 
       recognition.onend = function() {
-        if (isRecording) { try { recognition.start(); } catch(e){} }
+        isRecognitionRunning = false;
+        currentInterim = '';
+        renderTranscriptBox();
+        if (isRecording) {
+          restartTimeout = setTimeout(() => {
+            safeStartRecognition();
+          }, 600);
+        }
       };
     }
 
@@ -497,6 +805,7 @@
         transcriptEntries.push({ speaker: activeSpeaker, time: timeNow, text: text });
         input.value = '';
         renderTranscriptBox();
+        syncCurrentSessionToHistory();
       }
     }
     function handleManualKey(e) { if(e.key==='Enter') addManualEntry(); }
@@ -509,6 +818,7 @@
         actionItems.push(text);
         input.value = '';
         renderTasks();
+        syncCurrentSessionToHistory();
       }
     }
     function handleTaskKey(e) { if(e.key==='Enter') addTask(); }
@@ -516,13 +826,14 @@
     function removeTask(index) {
       actionItems.splice(index, 1);
       renderTasks();
+      syncCurrentSessionToHistory();
     }
 
     function renderTasks() {
       const list = document.getElementById('taskList');
       document.getElementById('taskCount').textContent = `${actionItems.length} Tugas`;
       if (actionItems.length === 0) {
-        list.innerHTML = `<div class="text-center text-muted fst-italic py-3" style="font-size: 0.8rem;">Belum ada action item.</div>`;
+        list.innerHTML = `<div class="text-center text-muted fst-italic py-2" style="font-size: 0.8rem;">Belum ada action item.</div>`;
         return;
       }
       list.innerHTML = '';
@@ -538,19 +849,25 @@
     function startRecording() {
       if (!recognition) return alert('Gunakan Google Chrome!');
       isRecording = true;
-      try {
-        recognition.start();
-        startTimer();
-        document.getElementById('btnStart').classList.add('d-none');
-        document.getElementById('btnStop').classList.remove('d-none');
-        document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
-        document.getElementById('statusBadge').innerHTML = '● Merekam';
-      } catch(e){}
+      document.getElementById('btnStart').classList.add('d-none');
+      document.getElementById('btnStop').classList.remove('d-none');
+      document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
+      document.getElementById('statusBadge').innerHTML = '● Merekam';
+      startTimer();
+      safeStartRecognition();
     }
 
     function stopRecording() {
       isRecording = false;
-      if (recognition) try { recognition.stop(); } catch(e){}
+      isRecognitionRunning = false;
+      clearTimeout(restartTimeout);
+      if (recognition) {
+        try { recognition.abort(); } catch (e) {
+          try { recognition.stop(); } catch (_) {}
+        }
+      }
+      currentInterim = '';
+      renderTranscriptBox();
       stopTimer();
       document.getElementById('btnStop').classList.add('d-none');
       document.getElementById('btnStart').classList.remove('d-none');
@@ -559,13 +876,15 @@
     }
 
     function clearTranscript() {
-      if (confirm('Bersihkan seluruh data rapat saat ini?')) {
+      if (confirm('Bersihkan seluruh data pada sesi rapat aktif ini?')) {
         transcriptEntries = [];
         actionItems = [];
         currentInterim = '';
+        secondsElapsed = 0;
         document.getElementById('timerDisplay').textContent = '00:00:00';
         renderTranscriptBox();
         renderTasks();
+        syncCurrentSessionToHistory();
       }
     }
 
@@ -615,8 +934,8 @@
       a.click();
     }
 
-    // Init
-    updateSpeakerButtons();
+    // Init & Restore Data
+    loadFromLocalStorage();
   </script>
 </body>
 </html>
