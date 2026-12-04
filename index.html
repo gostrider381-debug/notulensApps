@@ -151,6 +151,10 @@
       margin-bottom: 10px;
     }
 
+    .transcript-card.editing {
+      border-color: #0ea5e9;
+    }
+
     .transcript-speaker-name {
       color: #38bdf8;
       font-weight: 600;
@@ -164,9 +168,24 @@
 
     .transcript-text {
       color: #e5e7eb;
-      margin-top: 4px;
+      margin-top: 6px;
       font-size: 0.9rem;
       line-height: 1.5;
+      white-space: pre-wrap;
+    }
+
+    .btn-edit-entry {
+      background: transparent;
+      border: none;
+      color: #9ca3af;
+      padding: 2px 6px;
+      font-size: 0.78rem;
+      border-radius: 4px;
+    }
+
+    .btn-edit-entry:hover {
+      background-color: #1f2937;
+      color: #38bdf8;
     }
 
     /* History List */
@@ -271,7 +290,7 @@
           <div class="d-flex justify-content-between align-items-center mb-3">
             <div>
               <span class="card-title-header text-white"><i class="fas fa-comment-alt text-info"></i> Transkrip Real-Time</span>
-              <span id="entryCount" class="text-muted d-block" style="font-size: 0.75rem;">0 Entri</span>
+              <span id="entryCount" class="text-muted d-block" style="font-size: 0.75rem;">0 Entri • Klik ikon pensil untuk edit</span>
             </div>
             
             <!-- Live Filter/Search -->
@@ -371,6 +390,7 @@
     let meetingHistory = [];
 
     let transcriptEntries = []; 
+    let editingEntryIndex = null;
     let actionItems = [];
     let currentInterim = '';
     let isRecording = false;
@@ -378,6 +398,14 @@
     let participantsArray = [...DEFAULT_SPEAKERS];
     let timerInterval;
     let secondsElapsed = 0;
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
 
     function formatDuration(totalSeconds) {
       const hrs = String(Math.floor(totalSeconds / 3600)).padStart(2, '0');
@@ -411,6 +439,7 @@
     function applySessionSnapshot(session) {
       currentSessionId = session.id;
       transcriptEntries = Array.isArray(session.transcriptEntries) ? session.transcriptEntries : [];
+      editingEntryIndex = null;
       actionItems = Array.isArray(session.actionItems) ? session.actionItems : [];
       participantsArray = Array.isArray(session.participantsArray) && session.participantsArray.length > 0
         ? session.participantsArray
@@ -491,6 +520,7 @@
       const newId = 'rapat_' + Date.now();
       currentSessionId = newId;
       transcriptEntries = [];
+      editingEntryIndex = null;
       actionItems = [];
       currentInterim = '';
       participantsArray = [...DEFAULT_SPEAKERS];
@@ -539,6 +569,7 @@
           const fallbackId = 'rapat_' + Date.now();
           currentSessionId = fallbackId;
           transcriptEntries = [];
+          editingEntryIndex = null;
           actionItems = [];
           participantsArray = [...DEFAULT_SPEAKERS];
           activeSpeaker = DEFAULT_SPEAKERS[0];
@@ -571,7 +602,7 @@
       container.innerHTML = '';
       meetingHistory.forEach(session => {
         const isCurrent = session.id === currentSessionId;
-        const displayTitle = session.title ? session.title : 'Rapat Tanpa Judul';
+        const displayTitle = session.title ? escapeHtml(session.title) : 'Rapat Tanpa Judul';
         const entryTotal = Array.isArray(session.transcriptEntries) ? session.transcriptEntries.length : 0;
 
         container.innerHTML += `
@@ -582,7 +613,7 @@
                   ${displayTitle} ${isCurrent ? '<span class="badge bg-info text-dark ms-1" style="font-size:0.65rem;">Aktif</span>' : ''}
                 </div>
                 <div class="text-muted" style="font-size: 0.72rem;">
-                  ${session.date || '-'} • ${entryTotal} Entri • ${formatDuration(session.secondsElapsed || 0)}
+                  ${escapeHtml(session.date || '-')} • ${entryTotal} Entri • ${formatDuration(session.secondsElapsed || 0)}
                 </div>
               </div>
               <div class="d-flex align-items-center gap-1 flex-shrink-0">
@@ -650,7 +681,7 @@
         const deleteBtnHtml = participantsArray.length > 1
           ? `<i class="fas fa-times ms-1 opacity-50" onclick="event.stopPropagation(); removeParticipant('${name.replace(/'/g, "\\'")}')"></i>`
           : '';
-        btn.innerHTML = `<span class="speaker-avatar">${initial}</span> ${name} ${deleteBtnHtml}`;
+        btn.innerHTML = `<span class="speaker-avatar">${escapeHtml(initial)}</span> ${escapeHtml(name)} ${deleteBtnHtml}`;
         
         btn.onclick = function() { setActiveSpeaker(name); };
         container.appendChild(btn);
@@ -754,25 +785,105 @@
       };
     }
 
+    // Edit Entri Transkrip & Pembicara Secara Real-Time
+    function startEditingEntry(index) {
+      editingEntryIndex = index;
+      renderTranscriptBox();
+      const textarea = document.getElementById(`editTextarea_${index}`);
+      if (textarea) {
+        textarea.focus();
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      }
+    }
+
+    function saveEditedEntry(index) {
+      const textarea = document.getElementById(`editTextarea_${index}`);
+      const speakerSelect = document.getElementById(`editSpeaker_${index}`);
+      if (!textarea) return;
+
+      const updatedText = textarea.value.trim();
+      const updatedSpeaker = speakerSelect ? speakerSelect.value : transcriptEntries[index].speaker;
+
+      if (updatedText) {
+        transcriptEntries[index].text = updatedText;
+        transcriptEntries[index].speaker = updatedSpeaker;
+      } else {
+        transcriptEntries.splice(index, 1);
+      }
+      editingEntryIndex = null;
+      renderTranscriptBox();
+      syncCurrentSessionToHistory();
+    }
+
+    function cancelEditingEntry() {
+      editingEntryIndex = null;
+      renderTranscriptBox();
+    }
+
+    function handleEditKeydown(e, index) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        saveEditedEntry(index);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelEditingEntry();
+      }
+    }
+
     function renderTranscriptBox() {
+      const box = document.getElementById('transcriptBox');
+      const shouldAutoScroll = editingEntryIndex === null;
       const searchVal = document.getElementById('searchInput').value.toLowerCase();
       let htmlContent = '';
       
-      const filtered = transcriptEntries.filter(e => e.text.toLowerCase().includes(searchVal) || e.speaker.toLowerCase().includes(searchVal));
+      const indexedEntries = transcriptEntries
+        .map((entry, idx) => ({ entry, idx }))
+        .filter(({ entry }) => entry.text.toLowerCase().includes(searchVal) || entry.speaker.toLowerCase().includes(searchVal));
 
-      filtered.forEach(entry => {
+      indexedEntries.forEach(({ entry, idx }) => {
         const initial = entry.speaker.charAt(0).toUpperCase();
-        htmlContent += `
-          <div class="transcript-card">
-            <div class="d-flex justify-content-between align-items-center">
-              <div class="d-flex align-items-center gap-2">
-                <span class="speaker-avatar">${initial}</span>
-                <span class="transcript-speaker-name">${entry.speaker}</span>
+        const isEditing = editingEntryIndex === idx;
+
+        if (isEditing) {
+          const speakerList = participantsArray.includes(entry.speaker)
+            ? participantsArray
+            : [entry.speaker, ...participantsArray];
+          const speakerOptions = speakerList
+            .map(sp => `<option value="${escapeHtml(sp)}" ${sp === entry.speaker ? 'selected' : ''}>${escapeHtml(sp)}</option>`)
+            .join('');
+
+          htmlContent += `
+            <div class="transcript-card editing">
+              <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                <select id="editSpeaker_${idx}" class="form-select form-control-dark py-1 px-2" style="max-width: 210px; font-size: 0.82rem;">
+                  ${speakerOptions}
+                </select>
+                <span class="transcript-time">${escapeHtml(entry.time)}</span>
               </div>
-              <span class="transcript-time">${entry.time}</span>
-            </div>
-            <div class="transcript-text">${entry.text}</div>
-          </div>`;
+              <textarea id="editTextarea_${idx}" class="form-control form-control-dark mb-2" rows="3" onkeydown="handleEditKeydown(event, ${idx})">${escapeHtml(entry.text)}</textarea>
+              <div class="d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-sm btn-secondary py-0 px-2" onclick="cancelEditingEntry()">Batal</button>
+                <button type="button" class="btn btn-sm btn-info text-white py-0 px-2" onclick="saveEditedEntry(${idx})"><i class="fas fa-check me-1"></i>Simpan</button>
+              </div>
+            </div>`;
+        } else {
+          htmlContent += `
+            <div class="transcript-card">
+              <div class="d-flex justify-content-between align-items-center">
+                <div class="d-flex align-items-center gap-2">
+                  <span class="speaker-avatar">${escapeHtml(initial)}</span>
+                  <span class="transcript-speaker-name">${escapeHtml(entry.speaker)}</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <span class="transcript-time">${escapeHtml(entry.time)}</span>
+                  <button type="button" class="btn-edit-entry" title="Edit teks atau pembicara" onclick="startEditingEntry(${idx})">
+                    <i class="fas fa-pen"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="transcript-text" ondblclick="startEditingEntry(${idx})" title="Klik dua kali atau klik ikon pensil untuk mengedit">${escapeHtml(entry.text)}</div>
+            </div>`;
+        }
       });
       
       if (currentInterim && !searchVal) {
@@ -782,19 +893,20 @@
           <div class="transcript-card border-info">
             <div class="d-flex justify-content-between align-items-center">
               <div class="d-flex align-items-center gap-2">
-                <span class="speaker-avatar bg-info">${initial}</span>
-                <span class="transcript-speaker-name text-info">${activeSpeaker} <small class="fst-italic opacity-75">(berbicara...)</small></span>
+                <span class="speaker-avatar bg-info">${escapeHtml(initial)}</span>
+                <span class="transcript-speaker-name text-info">${escapeHtml(activeSpeaker)} <small class="fst-italic opacity-75">(berbicara...)</small></span>
               </div>
-              <span class="transcript-time">${timeNow}</span>
+              <span class="transcript-time">${escapeHtml(timeNow)}</span>
             </div>
-            <div class="transcript-text text-white-50">${currentInterim}</div>
+            <div class="transcript-text text-white-50">${escapeHtml(currentInterim)}</div>
           </div>`;
       }
       
-      const box = document.getElementById('transcriptBox');
       box.innerHTML = htmlContent || `<div class="text-center text-muted py-5"><i class="fas fa-search fs-3 d-block mb-2 opacity-25"></i>Tidak ada hasil percakapan.</div>`;
-      document.getElementById('entryCount').textContent = `${transcriptEntries.length} Entri`;
-      box.scrollTop = box.scrollHeight;
+      document.getElementById('entryCount').textContent = `${transcriptEntries.length} Entri • Klik ikon pensil untuk edit`;
+      if (shouldAutoScroll) {
+        box.scrollTop = box.scrollHeight;
+      }
     }
 
     function addManualEntry() {
@@ -840,7 +952,7 @@
       actionItems.forEach((task, i) => {
         list.innerHTML += `
           <div class="d-flex justify-content-between align-items-center bg-dark p-2 mb-1 rounded border border-secondary" style="font-size:0.85rem;">
-            <span><i class="fas fa-angle-right me-2 text-info"></i>${task}</span>
+            <span><i class="fas fa-angle-right me-2 text-info"></i>${escapeHtml(task)}</span>
             <i class="fas fa-trash text-danger opacity-75" style="cursor:pointer;" onclick="removeTask(${i})"></i>
           </div>`;
       });
@@ -878,6 +990,7 @@
     function clearTranscript() {
       if (confirm('Bersihkan seluruh data pada sesi rapat aktif ini?')) {
         transcriptEntries = [];
+        editingEntryIndex = null;
         actionItems = [];
         currentInterim = '';
         secondsElapsed = 0;
@@ -909,17 +1022,17 @@
       const loc = document.getElementById('meetingLocation').value || '-';
       const notes = document.getElementById('meetingNotes').value || '-';
       
-      const transcriptHtml = transcriptEntries.map(e => `<p><strong>[${e.time}] ${e.speaker}:</strong> ${e.text}</p>`).join('');
-      const tasksHtml = actionItems.map(t => `<li>${t}</li>`).join('');
+      const transcriptHtml = transcriptEntries.map(e => `<p><strong>[${escapeHtml(e.time)}] ${escapeHtml(e.speaker)}:</strong> ${escapeHtml(e.text)}</p>`).join('');
+      const tasksHtml = actionItems.map(t => `<li>${escapeHtml(t)}</li>`).join('');
 
       const content = `
         <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word'>
         <body style="font-family:Arial; padding:20px;">
-          <h2>${title}</h2>
-          <p>Tanggal: ${date} | Lokasi: ${loc}</p>
+          <h2>${escapeHtml(title)}</h2>
+          <p>Tanggal: ${escapeHtml(date)} | Lokasi: ${escapeHtml(loc)}</p>
           <hr/>
           <h3>Poin Keputusan / Ringkasan</h3>
-          <p>${notes}</p>
+          <p>${escapeHtml(notes).replace(/\n/g, '<br>')}</p>
           <h3>Action Items</h3>
           <ul>${tasksHtml || '<li>-</li>'}</ul>
           <h3>Transkrip Percakapan</h3>
@@ -930,7 +1043,7 @@
       const blob = new Blob(['\ufeff' + content], { type: 'application/msword' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `${title}.doc`;
+      a.download = `${title.replace(/[^a-zA-Z0-9]/g, '_')}.doc`;
       a.click();
     }
 
