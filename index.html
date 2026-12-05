@@ -188,8 +188,8 @@
       color: #38bdf8;
     }
 
-    /* History List */
-    .history-item {
+    /* History & Dictionary List */
+    .history-item, .dict-item {
       background-color: #161e2e;
       border: 1px solid #1f2937;
       border-radius: 8px;
@@ -236,7 +236,7 @@
   <div class="container-fluid p-4">
     <div class="row g-3">
       
-      <!-- KOLOM KIRI: Control & Speaker Pills -->
+      <!-- KOLOM KIRI: Control, Speaker Pills & Kamus Koreksi -->
       <div class="col-lg-3">
         
         <!-- Card Kontrol Suara -->
@@ -266,7 +266,7 @@
         </div>
 
         <!-- Card Peserta & Pembicara -->
-        <div class="card card-dark p-3">
+        <div class="card card-dark p-3 mb-3">
           <span class="card-title-header text-white mb-1"><i class="fas fa-users text-info"></i> Peserta & Pembicara</span>
           <span class="text-muted mb-3" style="font-size: 0.75rem;">Klik nama peserta yang sedang berbicara</span>
 
@@ -284,6 +284,31 @@
           <div class="border-top border-secondary pt-3 d-flex justify-content-between align-items-center">
             <span class="text-muted" style="font-size: 0.8rem;">Pembicara Aktif:</span>
             <span id="currentSpeakerDisplay" class="badge bg-info text-dark font-monospace">Budi (Host)</span>
+          </div>
+        </div>
+
+        <!-- Card Kamus Koreksi Otomatis -->
+        <div class="card card-dark p-3">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="card-title-header text-white"><i class="fas fa-wand-magic-sparkles text-info"></i> Kamus Koreksi</span>
+            <span id="dictCount" class="text-muted" style="font-size: 0.75rem;">0 Aturan</span>
+          </div>
+          <span class="text-muted d-block mb-2" style="font-size: 0.72rem;">Terisi otomatis saat edit transkrip atau tambah manual</span>
+
+          <div class="row g-1 mb-2">
+            <div class="col-6">
+              <input type="text" id="wrongWordInput" class="form-control form-control-dark py-1 px-2" placeholder="Kata salah..." style="font-size:0.8rem;">
+            </div>
+            <div class="col-6">
+              <input type="text" id="rightWordInput" class="form-control form-control-dark py-1 px-2" placeholder="Perbaikan..." onkeypress="handleDictKey(event)" style="font-size:0.8rem;">
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-info w-100 mb-2 py-1" style="font-size:0.78rem;" onclick="addManualDictionaryRule()">
+            <i class="fas fa-plus me-1"></i> Tambah Aturan Koreksi
+          </button>
+
+          <div id="dictionaryList" style="max-height: 150px; overflow-y: auto;">
+            <div class="text-center text-muted fst-italic py-2" style="font-size: 0.78rem;">Belum ada aturan koreksi.</div>
           </div>
         </div>
 
@@ -388,7 +413,7 @@
 
   <!-- JavaScript Logika Aplikasi -->
   <script>
-    const STORAGE_KEY = 'notulensi_studio_pro_v2';
+    const STORAGE_KEY = 'notulensi_studio_pro_v3';
     const DEFAULT_SPEAKERS = ['Budi (Host)', 'Siti (Notulis)', 'Andi'];
     const STALL_TIMEOUT_MS = 14000;
 
@@ -397,9 +422,11 @@
     let watchdogInterval = null;
     let isRecognitionRunning = false;
     let lastActivityTimestamp = 0;
+    let consecutiveStalls = 0;
 
     let currentSessionId = '';
     let meetingHistory = [];
+    let correctionRules = [];
 
     let transcriptEntries = []; 
     let editingEntryIndex = null;
@@ -417,6 +444,10 @@
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+    }
+
+    function escapeRegex(str) {
+      return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
 
     function formatDuration(totalSeconds) {
@@ -437,6 +468,101 @@
       if (!el) return;
       el.textContent = msg;
       el.className = isAlert ? 'text-warning mt-1' : 'text-muted mt-1';
+    }
+
+    function applyCorrections(text) {
+      let result = String(text || '');
+      if (!result || correctionRules.length === 0) return result;
+
+      correctionRules.forEach(rule => {
+        if (!rule.wrong || !rule.right) return;
+        const regex = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegex(rule.wrong)}(?![\\p{L}\\p{N}_])`, 'giu');
+        result = result.replace(regex, rule.right);
+      });
+      return result.replace(/\s+/g, ' ').trim();
+    }
+
+    function learnFromCorrection(oldText, newText) {
+      const oldWords = String(oldText || '').trim().split(/\s+/).filter(Boolean);
+      const newWords = String(newText || '').trim().split(/\s+/).filter(Boolean);
+      if (oldWords.length === 0 || newWords.length === 0) return;
+
+      const minLen = Math.min(oldWords.length, newWords.length);
+      let learnedCount = 0;
+
+      for (let i = 0; i < minLen; i++) {
+        const cleanOld = oldWords[i].replace(/^[.,!?;:"'()]+|[.,!?;:"'()]+$/g, '');
+        const cleanNew = newWords[i].replace(/^[.,!?;:"'()]+|[.,!?;:"'()]+$/g, '');
+        if (!cleanOld || !cleanNew) continue;
+        if (cleanOld.toLowerCase() !== cleanNew.toLowerCase() && cleanOld.length >= 2) {
+          upsertDictionaryRule(cleanOld, cleanNew);
+          learnedCount++;
+        }
+      }
+
+      if (learnedCount > 0) {
+        renderDictionaryList();
+      }
+    }
+
+    function upsertDictionaryRule(wrong, right) {
+      const w = String(wrong || '').trim();
+      const r = String(right || '').trim();
+      if (!w || !r || w.toLowerCase() === r.toLowerCase()) return;
+
+      const existingIdx = correctionRules.findIndex(item => item.wrong.toLowerCase() === w.toLowerCase());
+      if (existingIdx >= 0) {
+        correctionRules[existingIdx].right = r;
+      } else {
+        correctionRules.unshift({ wrong: w, right: r });
+      }
+      persistStorage();
+    }
+
+    function addManualDictionaryRule() {
+      const wrongEl = document.getElementById('wrongWordInput');
+      const rightEl = document.getElementById('rightWordInput');
+      const w = wrongEl.value.trim();
+      const r = rightEl.value.trim();
+      if (!w || !r) return;
+
+      upsertDictionaryRule(w, r);
+      wrongEl.value = '';
+      rightEl.value = '';
+      renderDictionaryList();
+    }
+
+    function handleDictKey(e) {
+      if (e.key === 'Enter') addManualDictionaryRule();
+    }
+
+    function deleteDictionaryRule(index) {
+      correctionRules.splice(index, 1);
+      persistStorage();
+      renderDictionaryList();
+    }
+
+    function renderDictionaryList() {
+      const list = document.getElementById('dictionaryList');
+      document.getElementById('dictCount').textContent = `${correctionRules.length} Aturan`;
+
+      if (correctionRules.length === 0) {
+        list.innerHTML = `<div class="text-center text-muted fst-italic py-2" style="font-size: 0.78rem;">Belum ada aturan koreksi.</div>`;
+        return;
+      }
+
+      list.innerHTML = '';
+      correctionRules.forEach((rule, idx) => {
+        list.innerHTML += `
+          <div class="dict-item d-flex justify-content-between align-items-center gap-2 py-2 px-2">
+            <div class="text-truncate" style="font-size: 0.78rem;">
+              <span class="text-danger text-decoration-line-through">${escapeHtml(rule.wrong)}</span>
+              <i class="fas fa-arrow-right text-muted mx-1"></i>
+              <span class="text-info fw-semibold">${escapeHtml(rule.right)}</span>
+            </div>
+            <i class="fas fa-times text-muted" style="cursor:pointer; font-size:0.75rem;" title="Hapus aturan" onclick="deleteDictionaryRule(${idx})"></i>
+          </div>`;
+      });
     }
 
     function buildSessionSnapshot(id) {
@@ -484,7 +610,8 @@
       try {
         const payload = {
           currentSessionId,
-          meetingHistory
+          meetingHistory,
+          correctionRules
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       } catch (e) {
@@ -513,6 +640,11 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed.correctionRules)) {
+            correctionRules = parsed.correctionRules;
+          }
+          renderDictionaryList();
+
           if (Array.isArray(parsed.meetingHistory) && parsed.meetingHistory.length > 0) {
             meetingHistory = parsed.meetingHistory;
             const activeSession = meetingHistory.find(s => s.id === parsed.currentSessionId) || meetingHistory[0];
@@ -528,6 +660,7 @@
       currentSessionId = initialId;
       meetingHistory = [buildSessionSnapshot(initialId)];
       persistStorage();
+      renderDictionaryList();
       renderHistoryList();
     }
 
@@ -719,64 +852,19 @@
       syncCurrentSessionToHistory();
     }
 
-    // Speech Recognition + Watchdog Anti-Macet
-    function safeStartRecognition() {
-      if (!recognition || !isRecording || isRecognitionRunning) return;
-      clearTimeout(restartTimeout);
-      try {
-        recognition.start();
-      } catch (e) {
-        restartTimeout = setTimeout(() => {
-          if (isRecording && !isRecognitionRunning) {
-            try { recognition.start(); } catch (_) {}
-          }
-        }, 700);
-      }
-    }
-
-    function forceRefreshRecognition(manualTrigger = false) {
-      if (!recognition || !isRecording) return;
-      clearTimeout(restartTimeout);
-      currentInterim = '';
-      renderInterimBox();
-      if (manualTrigger) {
-        setMicHealth('Menyegarkan sesi mikrofon...', true);
-      }
-      try {
-        recognition.abort();
-      } catch (_) {
-        isRecognitionRunning = false;
-        restartTimeout = setTimeout(() => safeStartRecognition(), 300);
-      }
-    }
-
-    function startWatchdog() {
-      clearInterval(watchdogInterval);
-      lastActivityTimestamp = Date.now();
-      watchdogInterval = setInterval(() => {
-        if (!isRecording) return;
-        const idleMs = Date.now() - lastActivityTimestamp;
-        if (!isRecognitionRunning || idleMs > STALL_TIMEOUT_MS) {
-          lastActivityTimestamp = Date.now();
-          setMicHealth('Sesi terdeteksi diam, menyegarkan otomatis...', true);
-          forceRefreshRecognition(false);
-        }
-      }, 4000);
-    }
-
-    function stopWatchdog() {
-      clearInterval(watchdogInterval);
-    }
-
-    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+    // Speech Recognition + Watchdog Anti-Macet + Rebuild Instance
+    function createSpeechRecognitionInstance() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      recognition = new SpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = 'id-ID';
+      if (!SpeechRecognition) return null;
 
-      recognition.onstart = function() {
+      const rec = new SpeechRecognition();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = 'id-ID';
+
+      rec.onstart = function() {
         isRecognitionRunning = true;
+        consecutiveStalls = 0;
         lastActivityTimestamp = Date.now();
         if (isRecording) {
           document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
@@ -785,20 +873,22 @@
         }
       };
 
-      recognition.onresult = function(event) {
+      rec.onresult = function(event) {
         lastActivityTimestamp = Date.now();
+        consecutiveStalls = 0;
         let interimTranscript = '';
         let hasFinalUpdate = false;
 
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           if (event.results[i].isFinal) {
-            const text = event.results[i][0].transcript.trim();
+            const rawText = event.results[i][0].transcript.trim();
+            const text = applyCorrections(rawText);
             const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-            
+
             if (text) {
               const lastEntry = transcriptEntries[transcriptEntries.length - 1];
               if (lastEntry && lastEntry.speaker === activeSpeaker) {
-                lastEntry.text += ' ' + text;
+                lastEntry.text = applyCorrections(`${lastEntry.text} ${text}`);
               } else {
                 transcriptEntries.push({ speaker: activeSpeaker, time: timeNow, text: text });
               }
@@ -808,7 +898,7 @@
             interimTranscript += event.results[i][0].transcript;
           }
         }
-        currentInterim = interimTranscript;
+        currentInterim = applyCorrections(interimTranscript);
         renderInterimBox();
         if (hasFinalUpdate) {
           renderTranscriptBox();
@@ -816,7 +906,7 @@
         }
       };
 
-      recognition.onerror = function(event) {
+      rec.onerror = function(event) {
         console.warn('Speech recognition error:', event.error);
         if (event.error === 'not-allowed') {
           isRecording = false;
@@ -838,7 +928,7 @@
         }
       };
 
-      recognition.onend = function() {
+      rec.onend = function() {
         isRecognitionRunning = false;
         currentInterim = '';
         renderInterimBox();
@@ -849,7 +939,73 @@
           }, 500);
         }
       };
+
+      return rec;
     }
+
+    function safeStartRecognition() {
+      if (!isRecording || isRecognitionRunning) return;
+      if (!recognition) {
+        recognition = createSpeechRecognitionInstance();
+      }
+      if (!recognition) return;
+
+      clearTimeout(restartTimeout);
+      try {
+        recognition.start();
+      } catch (e) {
+        restartTimeout = setTimeout(() => {
+          if (isRecording && !isRecognitionRunning) {
+            try { recognition.start(); } catch (_) {}
+          }
+        }, 700);
+      }
+    }
+
+    function forceRefreshRecognition(manualTrigger = false) {
+      if (!isRecording) return;
+      clearTimeout(restartTimeout);
+      currentInterim = '';
+      renderInterimBox();
+      consecutiveStalls++;
+
+      if (manualTrigger) {
+        setMicHealth('Menyegarkan sesi mikrofon...', true);
+      }
+
+      if (recognition) {
+        try { recognition.abort(); } catch (_) {}
+      }
+
+      if (consecutiveStalls >= 2 || !recognition) {
+        recognition = createSpeechRecognitionInstance();
+      }
+
+      isRecognitionRunning = false;
+      restartTimeout = setTimeout(() => {
+        safeStartRecognition();
+      }, 350);
+    }
+
+    function startWatchdog() {
+      clearInterval(watchdogInterval);
+      lastActivityTimestamp = Date.now();
+      watchdogInterval = setInterval(() => {
+        if (!isRecording) return;
+        const idleMs = Date.now() - lastActivityTimestamp;
+        if (!isRecognitionRunning || idleMs > STALL_TIMEOUT_MS) {
+          lastActivityTimestamp = Date.now();
+          setMicHealth('Sesi terdeteksi diam, menyegarkan otomatis...', true);
+          forceRefreshRecognition(false);
+        }
+      }, 4000);
+    }
+
+    function stopWatchdog() {
+      clearInterval(watchdogInterval);
+    }
+
+    recognition = createSpeechRecognitionInstance();
 
     function renderInterimBox() {
       const interimBox = document.getElementById('interimPreviewBox');
@@ -874,7 +1030,7 @@
         </div>`;
     }
 
-    // Edit Entri Transkrip & Pembicara Secara Real-Time
+    // Edit Entri Transkrip & Pembicara Secara Real-Time + Belajar Koreksi
     function startEditingEntry(index) {
       editingEntryIndex = index;
       renderTranscriptBox();
@@ -890,10 +1046,12 @@
       const speakerSelect = document.getElementById(`editSpeaker_${index}`);
       if (!textarea) return;
 
+      const oldText = transcriptEntries[index].text;
       const updatedText = textarea.value.trim();
       const updatedSpeaker = speakerSelect ? speakerSelect.value : transcriptEntries[index].speaker;
 
       if (updatedText) {
+        learnFromCorrection(oldText, updatedText);
         transcriptEntries[index].text = updatedText;
         transcriptEntries[index].speaker = updatedSpeaker;
       } else {
@@ -985,7 +1143,7 @@
 
     function addManualEntry() {
       const input = document.getElementById('manualInput');
-      const text = input.value.trim();
+      const text = applyCorrections(input.value.trim());
       if (text) {
         const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
         transcriptEntries.push({ speaker: activeSpeaker, time: timeNow, text: text });
@@ -1033,8 +1191,14 @@
     }
 
     function startRecording() {
-      if (!recognition) return alert('Gunakan Google Chrome!');
+      if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
+        return alert('Gunakan Google Chrome!');
+      }
+      if (!recognition) {
+        recognition = createSpeechRecognitionInstance();
+      }
       isRecording = true;
+      consecutiveStalls = 0;
       document.getElementById('btnStart').classList.add('d-none');
       document.getElementById('btnStop').classList.remove('d-none');
       document.getElementById('btnRefreshMic').classList.remove('d-none');
