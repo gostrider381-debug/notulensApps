@@ -188,6 +188,33 @@
       color: #38bdf8;
     }
 
+    /* Auto Summary Box */
+    .auto-summary-box {
+      background-color: #161e2e;
+      border: 1px solid #1f2937;
+      border-radius: 8px;
+      padding: 12px;
+      min-height: 360px;
+      max-height: 560px;
+      overflow-y: auto;
+      font-size: 0.85rem;
+      line-height: 1.55;
+    }
+
+    .summary-section-title {
+      color: #38bdf8;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin-top: 10px;
+      margin-bottom: 6px;
+    }
+
+    .summary-section-title:first-child {
+      margin-top: 0;
+    }
+
     /* History & Dictionary List */
     .history-item, .dict-item {
       background-color: #161e2e;
@@ -232,12 +259,12 @@
     </div>
   </header>
 
-  <!-- Main Dashboard Container -->
+  <!-- Main Dashboard Container: 4 Kolom Terpisah -->
   <div class="container-fluid p-4">
     <div class="row g-3">
       
-      <!-- KOLOM KIRI: Control, Speaker Pills & Kamus Koreksi -->
-      <div class="col-lg-3">
+      <!-- KOLOM 1: Control, Speaker Pills & Kamus Koreksi -->
+      <div class="col-xl-2 col-lg-3">
         
         <!-- Card Kontrol Suara -->
         <div class="card card-dark p-3 mb-3">
@@ -314,8 +341,8 @@
 
       </div>
 
-      <!-- KOLOM TENGAH: Transkrip Real-Time Feed -->
-      <div class="col-lg-5">
+      <!-- KOLOM 2: Transkrip Real-Time Feed -->
+      <div class="col-xl-4 col-lg-5">
         <div class="card card-dark p-3">
           <div class="d-flex justify-content-between align-items-center mb-3">
             <div>
@@ -348,8 +375,8 @@
         </div>
       </div>
 
-      <!-- KOLOM KANAN: Detail, Agenda, Keputusan, Action Items & Riwayat -->
-      <div class="col-lg-4">
+      <!-- KOLOM 3: Detail, Agenda, Keputusan, Action Items & Riwayat -->
+      <div class="col-xl-3 col-lg-4">
         
         <!-- Detail & Agenda -->
         <div class="card card-dark p-3 mb-3">
@@ -406,6 +433,32 @@
           </div>
         </div>
 
+      </div>
+
+      <!-- KOLOM 4: Kolom Tersendiri Ringkasan Otomatis -->
+      <div class="col-xl-3 col-lg-12">
+        <div class="card card-dark p-3 h-100">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div>
+              <span class="card-title-header text-white"><i class="fas fa-sparkles text-info"></i> Ringkasan Otomatis</span>
+              <span class="text-muted d-block" style="font-size: 0.72rem;">Disusun otomatis dari percakapan & catatan</span>
+            </div>
+            <div class="d-flex gap-1">
+              <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" style="font-size: 0.72rem;" title="Perbarui Ringkasan" onclick="renderAutoSummary()">
+                <i class="fas fa-rotate"></i>
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" style="font-size: 0.72rem;" title="Salin Ringkasan" onclick="copyAutoSummary()">
+                <i class="fas fa-copy"></i>
+              </button>
+            </div>
+          </div>
+
+          <div id="autoSummaryBox" class="auto-summary-box">
+            <div class="text-center text-muted fst-italic py-5" style="font-size: 0.8rem;">
+              Ringkasan otomatis akan muncul saat transkrip, keputusan, atau action items tersedia.
+            </div>
+          </div>
+        </div>
       </div>
 
     </div>
@@ -470,6 +523,162 @@
       el.className = isAlert ? 'text-warning mt-1' : 'text-muted mt-1';
     }
 
+    // Penyusun Ringkasan Otomatis Berbasis Aturan Lokal
+    function generateAutoSummaryData() {
+      const title = document.getElementById('meetingTitle').value.trim() || 'Rapat Tanpa Judul';
+      const date = document.getElementById('meetingDate').value || '-';
+      const location = document.getElementById('meetingLocation').value.trim() || '-';
+      const manualNotes = document.getElementById('meetingNotes').value.trim();
+
+      const fillerRegex = /^(ya|iya|oke|okay|baik|hmm|eh|em|oh|jadi|nah|begini|seperti itu|terima kasih|makasih)[.,!]?$/i;
+      const candidatePoints = [];
+      const seenNormalized = new Set();
+
+      transcriptEntries.forEach(entry => {
+        const cleaned = String(entry.text || '').replace(/\s+/g, ' ').trim();
+        if (!cleaned) return;
+
+        // Pecah kalimat panjang menjadi potongan kalimat jika memungkinkan
+        const sentences = cleaned
+          .split(/(?<=[.!?])\s+|\s+(?=(?:kesimpulannya|keputusannya|intinya|catatan|target|rencana|perlu|harus|sepakat|setuju)\b)/i)
+          .map(s => s.trim())
+          .filter(Boolean);
+
+        sentences.forEach(s => {
+          if (s.length < 18 || fillerRegex.test(s)) return;
+          const norm = s.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
+          if (!norm || seenNormalized.has(norm)) return;
+          seenNormalized.add(norm);
+
+          const wordCount = s.split(/\s+/).length;
+          const hasKeySignal = /(keputusan|sepakat|setuju|target|deadline|tindak lanjut|tugas|masalah|kendala|solusi|usulan|anggaran|jadwal|prioritas|kesimpulan)/i.test(s);
+          const score = (hasKeySignal ? 10 : 0) + Math.min(wordCount, 25);
+
+          candidatePoints.push({
+            speaker: entry.speaker,
+            time: entry.time,
+            text: s,
+            score
+          });
+        });
+      });
+
+      const keyPoints = [...candidatePoints]
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 6);
+
+      const speakerCounts = {};
+      transcriptEntries.forEach(entry => {
+        const sp = entry.speaker || 'Pembicara';
+        const words = String(entry.text || '').trim().split(/\s+/).filter(Boolean).length;
+        speakerCounts[sp] = (speakerCounts[sp] || 0) + words;
+      });
+
+      return {
+        title,
+        date,
+        location,
+        manualNotes,
+        keyPoints,
+        tasks: [...actionItems],
+        speakerCounts
+      };
+    }
+
+    function getPlainAutoSummaryText() {
+      const data = generateAutoSummaryData();
+      const lines = [
+        `RINGKASAN OTOMATIS: ${data.title}`,
+        `Tanggal: ${data.date} | Lokasi: ${data.location}`
+      ];
+
+      if (data.manualNotes) {
+        lines.push('', 'Poin Keputusan:', data.manualNotes);
+      }
+
+      if (data.keyPoints.length > 0) {
+        lines.push('', 'Poin Utama Pembicaraan:');
+        data.keyPoints.forEach(pt => {
+          lines.push(`- [${pt.time}] ${pt.speaker}: ${pt.text}`);
+        });
+      }
+
+      if (data.tasks.length > 0) {
+        lines.push('', 'Action Items:');
+        data.tasks.forEach(t => lines.push(`- ${t}`));
+      }
+
+      return lines.join('\n');
+    }
+
+    function renderAutoSummary() {
+      const box = document.getElementById('autoSummaryBox');
+      if (!box) return;
+
+      const data = generateAutoSummaryData();
+      const hasAnyContent = Boolean(
+        data.manualNotes ||
+        data.keyPoints.length > 0 ||
+        data.tasks.length > 0 ||
+        transcriptEntries.length > 0
+      );
+
+      if (!hasAnyContent) {
+        box.innerHTML = `
+          <div class="text-center text-muted fst-italic py-5" style="font-size: 0.8rem;">
+            Ringkasan otomatis akan muncul saat transkrip, keputusan, atau action items tersedia.
+          </div>`;
+        return;
+      }
+
+      const speakerSummaryBadges = Object.entries(data.speakerCounts)
+        .map(([sp, words]) => `<span class="badge bg-dark border border-secondary text-light me-1 mb-1">${escapeHtml(sp)}: ${words} kata</span>`)
+        .join('');
+
+      const keyPointsHtml = data.keyPoints.length > 0
+        ? data.keyPoints.map(pt => `
+            <div class="mb-2 pb-2 border-bottom border-secondary border-opacity-25">
+              <div class="d-flex justify-content-between">
+                <span class="text-info fw-semibold" style="font-size:0.78rem;">${escapeHtml(pt.speaker)}</span>
+                <span class="text-muted" style="font-size:0.72rem;">${escapeHtml(pt.time)}</span>
+              </div>
+              <div class="text-light mt-1">${escapeHtml(pt.text)}</div>
+            </div>`).join('')
+        : `<div class="text-muted fst-italic" style="font-size:0.78rem;">Belum cukup kalimat inti dari transkrip.</div>`;
+
+      const notesHtml = data.manualNotes
+        ? `<div class="text-light" style="white-space: pre-wrap;">${escapeHtml(data.manualNotes)}</div>`
+        : `<div class="text-muted fst-italic" style="font-size:0.78rem;">Belum ada catatan poin keputusan.</div>`;
+
+      const tasksHtml = data.tasks.length > 0
+        ? `<ul class="mb-0 ps-3">${data.tasks.map(t => `<li class="text-light mb-1">${escapeHtml(t)}</li>`).join('')}</ul>`
+        : `<div class="text-muted fst-italic" style="font-size:0.78rem;">Belum ada action item.</div>`;
+
+      box.innerHTML = `
+        <div class="mb-2 pb-2 border-bottom border-secondary border-opacity-50">
+          <div class="fw-bold text-white">${escapeHtml(data.title)}</div>
+          <div class="text-muted" style="font-size:0.74rem;">${escapeHtml(data.date)} • ${escapeHtml(data.location)}</div>
+          ${speakerSummaryBadges ? `<div class="mt-2">${speakerSummaryBadges}</div>` : ''}
+        </div>
+
+        <div class="summary-section-title"><i class="fas fa-bookmark text-warning me-1"></i> Poin Keputusan</div>
+        <div class="mb-3">${notesHtml}</div>
+
+        <div class="summary-section-title"><i class="fas fa-list-ul text-info me-1"></i> Sorotan Percakapan</div>
+        <div class="mb-3">${keyPointsHtml}</div>
+
+        <div class="summary-section-title"><i class="fas fa-check-circle text-success me-1"></i> Tindak Lanjut</div>
+        <div>${tasksHtml}</div>
+      `;
+    }
+
+    function copyAutoSummary() {
+      const text = getPlainAutoSummaryText();
+      navigator.clipboard.writeText(text);
+      alert('Ringkasan otomatis berhasil disalin ke clipboard!');
+    }
+
+    // Terapkan aturan kamus koreksi ke teks baru
     function applyCorrections(text) {
       let result = String(text || '');
       if (!result || correctionRules.length === 0) return result;
@@ -482,6 +691,7 @@
       return result.replace(/\s+/g, ' ').trim();
     }
 
+    // Pelajari perubahan kata saat pengguna mengedit teks transkrip
     function learnFromCorrection(oldText, newText) {
       const oldWords = String(oldText || '').trim().split(/\s+/).filter(Boolean);
       const newWords = String(newText || '').trim().split(/\s+/).filter(Boolean);
@@ -603,6 +813,7 @@
       renderTranscriptBox();
       renderInterimBox();
       renderTasks();
+      renderAutoSummary();
       renderHistoryList();
     }
 
@@ -629,6 +840,7 @@
         meetingHistory.unshift(snapshot);
       }
       persistStorage();
+      renderAutoSummary();
       renderHistoryList();
     }
 
@@ -661,6 +873,7 @@
       meetingHistory = [buildSessionSnapshot(initialId)];
       persistStorage();
       renderDictionaryList();
+      renderAutoSummary();
       renderHistoryList();
     }
 
@@ -695,6 +908,7 @@
       renderTranscriptBox();
       renderInterimBox();
       renderTasks();
+      renderAutoSummary();
       renderHistoryList();
     }
 
@@ -738,6 +952,7 @@
           renderTranscriptBox();
           renderInterimBox();
           renderTasks();
+          renderAutoSummary();
         }
       }
 
@@ -1242,6 +1457,7 @@
         renderTranscriptBox();
         renderInterimBox();
         renderTasks();
+        renderAutoSummary();
         syncCurrentSessionToHistory();
       }
     }
@@ -1266,7 +1482,11 @@
       const date = document.getElementById('meetingDate').value || '-';
       const loc = document.getElementById('meetingLocation').value || '-';
       const notes = document.getElementById('meetingNotes').value || '-';
-      
+      const summaryData = generateAutoSummaryData();
+
+      const keyPointsHtml = summaryData.keyPoints.length > 0
+        ? `<ul>${summaryData.keyPoints.map(pt => `<li><strong>[${escapeHtml(pt.time)}] ${escapeHtml(pt.speaker)}:</strong> ${escapeHtml(pt.text)}</li>`).join('')}</ul>`
+        : '<p>-</p>';
       const transcriptHtml = transcriptEntries.map(e => `<p><strong>[${escapeHtml(e.time)}] ${escapeHtml(e.speaker)}:</strong> ${escapeHtml(e.text)}</p>`).join('');
       const tasksHtml = actionItems.map(t => `<li>${escapeHtml(t)}</li>`).join('');
 
@@ -1278,6 +1498,8 @@
           <hr/>
           <h3>Poin Keputusan / Ringkasan</h3>
           <p>${escapeHtml(notes).replace(/\n/g, '<br>')}</p>
+          <h3>Sorotan Ringkasan Otomatis</h3>
+          ${keyPointsHtml}
           <h3>Action Items</h3>
           <ul>${tasksHtml || '<li>-</li>'}</ul>
           <h3>Transkrip Percakapan</h3>
