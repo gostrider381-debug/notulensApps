@@ -100,6 +100,24 @@
       font-family: monospace;
     }
 
+    /* Audio Level Meter */
+    .mic-meter-track {
+      width: 100%;
+      height: 8px;
+      background-color: #1f2937;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid #374151;
+    }
+
+    .mic-meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #10b981, #06b6d4, #f59e0b);
+      border-radius: 999px;
+      transition: width 0.08s linear;
+    }
+
     /* Speaker Pill Badge */
     .speaker-pill {
       background-color: #1f2937;
@@ -263,19 +281,38 @@
   <div class="container-fluid p-4">
     <div class="row g-3">
       
-      <!-- KOLOM 1: Control, Speaker Pills, Kamus Koreksi & Koreksi AI -->
+      <!-- KOLOM 1: Control, Speaker Pills, Koreksi AI & Kamus Koreksi -->
       <div class="col-xl-2 col-lg-3">
         
-        <!-- Card Kontrol Suara -->
+        <!-- Card Kontrol Suara + Noise Cancellation + Audio Meter -->
         <div class="card card-dark p-3 mb-3">
-          <div class="d-flex justify-content-between align-items-center mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
             <span class="card-title-header text-uppercase text-muted" style="font-size: 0.75rem; letter-spacing: 1px;">KONTROL SUARA</span>
             <span id="statusBadge" class="badge bg-secondary rounded-pill px-2 py-1" style="font-size: 0.7rem;">● Siap</span>
           </div>
 
-          <div class="text-center py-3">
+          <div class="text-center py-2">
             <div id="timerDisplay" class="timer-display">00:00:00</div>
             <div id="micHealthText" class="text-muted mt-1" style="font-size: 0.72rem;">Mikrofon siaga</div>
+          </div>
+
+          <!-- Audio Level Meter -->
+          <div class="mb-2">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="text-muted" style="font-size: 0.7rem;"><i class="fas fa-wave-square text-info me-1"></i>Level Sinyal Mic</span>
+              <span id="micLevelPercent" class="text-muted font-monospace" style="font-size: 0.7rem;">0%</span>
+            </div>
+            <div class="mic-meter-track">
+              <div id="micLevelBar" class="mic-meter-fill"></div>
+            </div>
+          </div>
+
+          <!-- Toggle Noise Suppression & Echo Cancellation -->
+          <div class="form-check form-switch mb-3">
+            <input class="form-check-input" type="checkbox" id="noiseSuppressionToggle" checked onchange="handleNoiseToggleChange(this.checked)">
+            <label class="form-check-label text-muted" for="noiseSuppressionToggle" style="font-size: 0.73rem;">
+              Peredam Bising & Gema (DSP)
+            </label>
           </div>
 
           <div class="d-flex gap-2">
@@ -509,6 +546,12 @@
     let lastAutoRefreshTimestamp = 0;
     let consecutiveStalls = 0;
 
+    // Noise Suppression & Audio Level Meter State
+    let micStream = null;
+    let audioContext = null;
+    let analyserNode = null;
+    let meterAnimationId = null;
+
     let currentSessionId = '';
     let meetingHistory = [];
     let correctionRules = [];
@@ -570,6 +613,75 @@
       if (!el) return;
       el.textContent = msg;
       el.className = isAlert ? 'text-warning mt-2' : 'text-muted mt-2';
+    }
+
+    // Noise Suppression, Echo Cancellation & Audio Meter
+    async function enableNoiseSuppressionAndMeter() {
+      disableNoiseSuppressionAndMeter();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+
+      const useNoiseCancellation = document.getElementById('noiseSuppressionToggle')?.checked ?? true;
+
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            noiseSuppression: useNoiseCancellation,
+            echoCancellation: useNoiseCancellation,
+            autoGainControl: useNoiseCancellation
+          }
+        });
+
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+
+        audioContext = new AudioCtx();
+        const source = audioContext.createMediaStreamSource(micStream);
+        analyserNode = audioContext.createAnalyser();
+        analyserNode.fftSize = 256;
+        source.connect(analyserNode);
+
+        const dataArray = new Uint8Array(analyserNode.frequencyBinCount);
+        const updateMeter = () => {
+          if (!analyserNode || !isRecording) return;
+          analyserNode.getByteFrequencyData(dataArray);
+          const avg = dataArray.reduce((sum, v) => sum + v, 0) / dataArray.length;
+          const levelPercent = Math.min(100, Math.round((avg / 110) * 100));
+          const bar = document.getElementById('micLevelBar');
+          const pctLabel = document.getElementById('micLevelPercent');
+          if (bar) bar.style.width = `${levelPercent}%`;
+          if (pctLabel) pctLabel.textContent = `${levelPercent}%`;
+          meterAnimationId = requestAnimationFrame(updateMeter);
+        };
+        updateMeter();
+      } catch (err) {
+        console.warn('Stream noise suppression / meter tidak dapat dibuka:', err);
+      }
+    }
+
+    function disableNoiseSuppressionAndMeter() {
+      if (meterAnimationId) {
+        cancelAnimationFrame(meterAnimationId);
+        meterAnimationId = null;
+      }
+      if (micStream) {
+        micStream.getTracks().forEach(track => track.stop());
+        micStream = null;
+      }
+      if (audioContext) {
+        audioContext.close().catch(() => {});
+        audioContext = null;
+      }
+      analyserNode = null;
+      const bar = document.getElementById('micLevelBar');
+      const pctLabel = document.getElementById('micLevelPercent');
+      if (bar) bar.style.width = '0%';
+      if (pctLabel) pctLabel.textContent = '0%';
+    }
+
+    async function handleNoiseToggleChange(enabled) {
+      if (!isRecording) return;
+      await enableNoiseSuppressionAndMeter();
+      setMicHealth(enabled ? 'Peredam bising & gema aktif' : 'Peredam bising dimatikan');
     }
 
     function buildFriendlyApiError(status, rawBody, modelName) {
@@ -1368,7 +1480,8 @@
         if (isRecording) {
           document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
           document.getElementById('statusBadge').innerHTML = '● Merekam';
-          setMicHealth('Mikrofon aktif mendengarkan');
+          const dspActive = document.getElementById('noiseSuppressionToggle')?.checked;
+          setMicHealth(dspActive ? 'Mikrofon aktif (Peredam bising DSP)' : 'Mikrofon aktif mendengarkan');
         }
       };
 
@@ -1419,6 +1532,7 @@
           clearTimeout(restartTimeout);
           stopWatchdog();
           stopAutoRefresh();
+          disableNoiseSuppressionAndMeter();
           stopTimer();
           document.getElementById('btnStop').classList.add('d-none');
           document.getElementById('btnStart').classList.remove('d-none');
@@ -1724,7 +1838,7 @@
       });
     }
 
-    function startRecording() {
+    async function startRecording() {
       if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
         return alert('Gunakan Google Chrome!');
       }
@@ -1739,6 +1853,7 @@
       document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
       document.getElementById('statusBadge').innerHTML = '● Merekam';
       setMicHealth('Menghubungkan ke mikrofon...');
+      await enableNoiseSuppressionAndMeter();
       startTimer();
       startWatchdog();
       startAutoRefresh();
@@ -1751,6 +1866,7 @@
       clearTimeout(restartTimeout);
       stopWatchdog();
       stopAutoRefresh();
+      disableNoiseSuppressionAndMeter();
       if (recognition) {
         try { recognition.abort(); } catch (e) {
           try { recognition.stop(); } catch (_) {}
