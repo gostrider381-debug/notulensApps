@@ -284,7 +284,7 @@
       <!-- KOLOM 1: Control, Speaker Pills, Koreksi AI & Kamus Koreksi -->
       <div class="col-xl-2 col-lg-3">
         
-        <!-- Card Kontrol Suara + Noise Cancellation + Audio Meter -->
+        <!-- Card Kontrol Suara + Noise Cancellation Opsional + Audio Meter -->
         <div class="card card-dark p-3 mb-3">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <span class="card-title-header text-uppercase text-muted" style="font-size: 0.75rem; letter-spacing: 1px;">KONTROL SUARA</span>
@@ -296,22 +296,22 @@
             <div id="micHealthText" class="text-muted mt-1" style="font-size: 0.72rem;">Mikrofon siaga</div>
           </div>
 
-          <!-- Audio Level Meter -->
+          <!-- Audio Level Meter (Aktif bila DSP/Meter dinyalakan) -->
           <div class="mb-2">
             <div class="d-flex justify-content-between align-items-center mb-1">
               <span class="text-muted" style="font-size: 0.7rem;"><i class="fas fa-wave-square text-info me-1"></i>Level Sinyal Mic</span>
-              <span id="micLevelPercent" class="text-muted font-monospace" style="font-size: 0.7rem;">0%</span>
+              <span id="micLevelPercent" class="text-muted font-monospace" style="font-size: 0.7rem;">-</span>
             </div>
             <div class="mic-meter-track">
               <div id="micLevelBar" class="mic-meter-fill"></div>
             </div>
           </div>
 
-          <!-- Toggle Noise Suppression & Echo Cancellation -->
+          <!-- Toggle Noise Suppression & Echo Cancellation (Mati bawaan agar tidak bersaing dengan SpeechRecognition) -->
           <div class="form-check form-switch mb-3">
-            <input class="form-check-input" type="checkbox" id="noiseSuppressionToggle" checked onchange="handleNoiseToggleChange(this.checked)">
-            <label class="form-check-label text-muted" for="noiseSuppressionToggle" style="font-size: 0.73rem;">
-              Peredam Bising & Gema (DSP)
+            <input class="form-check-input" type="checkbox" id="noiseSuppressionToggle" onchange="handleNoiseToggleChange(this.checked)">
+            <label class="form-check-label text-muted" for="noiseSuppressionToggle" style="font-size: 0.73rem;" title="Aktifkan hanya jika ruangan bising/bergema dan sensitivitas mic tetap cukup">
+              Stream DSP & Meter Mic
             </label>
           </div>
 
@@ -534,8 +534,8 @@
     const AI_CONFIG_KEY = 'notulensi_ai_config_v1';
     const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
     const DEFAULT_SPEAKERS = ['Budi (Host)', 'Siti (Notulis)', 'Andi'];
-    const STALL_TIMEOUT_MS = 14000;
-    const AUTO_REFRESH_INTERVAL_MS = 45000;
+    const STALL_TIMEOUT_MS = 18000;
+    const AUTO_REFRESH_INTERVAL_MS = 60000;
 
     let recognition;
     let restartTimeout = null;
@@ -546,7 +546,7 @@
     let lastAutoRefreshTimestamp = 0;
     let consecutiveStalls = 0;
 
-    // Noise Suppression & Audio Level Meter State
+    // Optional Noise Suppression & Audio Level Meter State (tidak memblokir SpeechRecognition)
     let micStream = null;
     let audioContext = null;
     let analyserNode = null;
@@ -615,21 +615,26 @@
       el.className = isAlert ? 'text-warning mt-2' : 'text-muted mt-2';
     }
 
-    // Noise Suppression, Echo Cancellation & Audio Meter
-    async function enableNoiseSuppressionAndMeter() {
-      disableNoiseSuppressionAndMeter();
+    // Optional Noise Suppression & Audio Meter (dijalankan di latar setelah SpeechRecognition jalan)
+    async function enableOptionalDspAndMeter() {
+      disableOptionalDspAndMeter();
+      const useDsp = Boolean(document.getElementById('noiseSuppressionToggle')?.checked);
+      if (!useDsp || !isRecording) return;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-
-      const useNoiseCancellation = document.getElementById('noiseSuppressionToggle')?.checked ?? true;
 
       try {
         micStream = await navigator.mediaDevices.getUserMedia({
           audio: {
-            noiseSuppression: useNoiseCancellation,
-            echoCancellation: useNoiseCancellation,
-            autoGainControl: useNoiseCancellation
+            noiseSuppression: true,
+            echoCancellation: true,
+            autoGainControl: false
           }
         });
+
+        if (!isRecording || !document.getElementById('noiseSuppressionToggle')?.checked) {
+          disableOptionalDspAndMeter();
+          return;
+        }
 
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
@@ -645,7 +650,7 @@
           if (!analyserNode || !isRecording) return;
           analyserNode.getByteFrequencyData(dataArray);
           const avg = dataArray.reduce((sum, v) => sum + v, 0) / dataArray.length;
-          const levelPercent = Math.min(100, Math.round((avg / 110) * 100));
+          const levelPercent = Math.min(100, Math.round((avg / 95) * 100));
           const bar = document.getElementById('micLevelBar');
           const pctLabel = document.getElementById('micLevelPercent');
           if (bar) bar.style.width = `${levelPercent}%`;
@@ -654,11 +659,11 @@
         };
         updateMeter();
       } catch (err) {
-        console.warn('Stream noise suppression / meter tidak dapat dibuka:', err);
+        console.warn('Stream DSP/meter opsional tidak aktif:', err);
       }
     }
 
-    function disableNoiseSuppressionAndMeter() {
+    function disableOptionalDspAndMeter() {
       if (meterAnimationId) {
         cancelAnimationFrame(meterAnimationId);
         meterAnimationId = null;
@@ -675,13 +680,18 @@
       const bar = document.getElementById('micLevelBar');
       const pctLabel = document.getElementById('micLevelPercent');
       if (bar) bar.style.width = '0%';
-      if (pctLabel) pctLabel.textContent = '0%';
+      if (pctLabel) pctLabel.textContent = '-';
     }
 
-    async function handleNoiseToggleChange(enabled) {
+    function handleNoiseToggleChange(enabled) {
       if (!isRecording) return;
-      await enableNoiseSuppressionAndMeter();
-      setMicHealth(enabled ? 'Peredam bising & gema aktif' : 'Peredam bising dimatikan');
+      if (enabled) {
+        setTimeout(() => enableOptionalDspAndMeter(), 250);
+        setMicHealth('Mikrofon aktif + Stream DSP/Meter');
+      } else {
+        disableOptionalDspAndMeter();
+        setMicHealth('Mikrofon aktif (Mode responsif langsung)');
+      }
     }
 
     function buildFriendlyApiError(status, rawBody, modelName) {
@@ -1481,7 +1491,7 @@
           document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
           document.getElementById('statusBadge').innerHTML = '● Merekam';
           const dspActive = document.getElementById('noiseSuppressionToggle')?.checked;
-          setMicHealth(dspActive ? 'Mikrofon aktif (Peredam bising DSP)' : 'Mikrofon aktif mendengarkan');
+          setMicHealth(dspActive ? 'Mikrofon aktif + DSP/Meter' : 'Mikrofon aktif (Mode responsif)');
         }
       };
 
@@ -1532,7 +1542,7 @@
           clearTimeout(restartTimeout);
           stopWatchdog();
           stopAutoRefresh();
-          disableNoiseSuppressionAndMeter();
+          disableOptionalDspAndMeter();
           stopTimer();
           document.getElementById('btnStop').classList.add('d-none');
           document.getElementById('btnStart').classList.remove('d-none');
@@ -1556,7 +1566,7 @@
           setMicHealth('Menyambungkan ulang mikrofon...');
           restartTimeout = setTimeout(() => {
             safeStartRecognition();
-          }, 450);
+          }, 350);
         }
       };
 
@@ -1578,7 +1588,7 @@
           if (isRecording && !isRecognitionRunning) {
             try { recognition.start(); } catch (_) {}
           }
-        }, 700);
+        }, 650);
       }
     }
 
@@ -1622,7 +1632,7 @@
           setMicHealth('Sesi terdeteksi diam, menyegarkan otomatis...', true);
           forceRefreshRecognition(false, false);
         }
-      }, 4000);
+      }, 5000);
     }
 
     function stopWatchdog() {
@@ -1642,7 +1652,7 @@
           lastActivityTimestamp = now;
           forceRefreshRecognition(false, true);
         }
-      }, 5000);
+      }, 6000);
     }
 
     function stopAutoRefresh() {
@@ -1838,7 +1848,7 @@
       });
     }
 
-    async function startRecording() {
+    function startRecording() {
       if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
         return alert('Gunakan Google Chrome!');
       }
@@ -1853,11 +1863,16 @@
       document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
       document.getElementById('statusBadge').innerHTML = '● Merekam';
       setMicHealth('Menghubungkan ke mikrofon...');
-      await enableNoiseSuppressionAndMeter();
+
+      // Jalankan SpeechRecognition langsung agar responsif tanpa menunggu stream tambahan
       startTimer();
       startWatchdog();
       startAutoRefresh();
       safeStartRecognition();
+
+      if (document.getElementById('noiseSuppressionToggle')?.checked) {
+        setTimeout(() => enableOptionalDspAndMeter(), 400);
+      }
     }
 
     function stopRecording() {
@@ -1866,7 +1881,7 @@
       clearTimeout(restartTimeout);
       stopWatchdog();
       stopAutoRefresh();
-      disableNoiseSuppressionAndMeter();
+      disableOptionalDspAndMeter();
       if (recognition) {
         try { recognition.abort(); } catch (e) {
           try { recognition.stop(); } catch (_) {}
