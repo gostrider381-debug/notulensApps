@@ -327,7 +327,7 @@
 
           <div class="mb-2">
             <input type="password" id="aiApiKeyInput" class="form-control form-control-dark py-1 px-2 mb-1" placeholder="Gemini API Key..." style="font-size:0.78rem;">
-            <input type="text" id="aiModelInput" class="form-control form-control-dark py-1 px-2" placeholder="Model (misal: gemini-2.5-flash)" value="gemini-2.5-flash" style="font-size:0.78rem;">
+            <input type="text" id="aiModelInput" class="form-control form-control-dark py-1 px-2" placeholder="Model (misal: gemini-3.5-flash-lite)" value="gemini-3.5-flash-lite" style="font-size:0.78rem;">
           </div>
 
           <div class="d-grid gap-1">
@@ -495,6 +495,7 @@
   <script>
     const STORAGE_KEY = 'notulensi_studio_pro_v3';
     const AI_CONFIG_KEY = 'notulensi_ai_config_v1';
+    const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
     const DEFAULT_SPEAKERS = ['Budi (Host)', 'Siti (Notulis)', 'Andi'];
     const STALL_TIMEOUT_MS = 14000;
     const AUTO_REFRESH_INTERVAL_MS = 45000;
@@ -539,6 +540,11 @@
       return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
 
+    function normalizeModelName(modelStr) {
+      const cleaned = String(modelStr || '').trim().replace(/^models\//i, '');
+      return cleaned || DEFAULT_MODEL;
+    }
+
     function formatDuration(totalSeconds) {
       const hrs = String(Math.floor(totalSeconds / 3600)).padStart(2, '0');
       const mins = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
@@ -566,6 +572,37 @@
       el.className = isAlert ? 'text-warning mt-2' : 'text-muted mt-2';
     }
 
+    function buildFriendlyApiError(status, rawBody, modelName) {
+      let apiDetail = '';
+      try {
+        const parsed = JSON.parse(rawBody);
+        apiDetail = parsed?.error?.message || '';
+      } catch (_) {
+        apiDetail = String(rawBody || '').trim();
+      }
+
+      let hint = '';
+      if (status === 404) {
+        hint = `Model "${modelName}" tidak ditemukan atau tidak tersedia untuk API Key/endpoint ini. Periksa nama model di pengaturan AI.`;
+      } else if (status === 400) {
+        hint = 'Permintaan tidak valid (400). Periksa API Key atau format nama model.';
+      } else if (status === 401 || status === 403) {
+        hint = 'Akses ditolak (401/403). Periksa apakah API Key valid, aktif, dan tidak dibatasi.';
+      } else if (status === 429) {
+        hint = 'Batas kuota atau kecepatan permintaan tercapai (429). Tunggu sebentar lalu coba lagi.';
+      } else if (status >= 500) {
+        hint = `Gangguan sementara di server Gemini (${status}). Coba lagi beberapa saat.`;
+      }
+
+      const parts = [
+        `HTTP ${status}`,
+        hint,
+        apiDetail ? `Detail API: ${apiDetail}` : ''
+      ].filter(Boolean);
+
+      return parts.join(' — ');
+    }
+
     // Konfigurasi & Koreksi AI
     function getAiConfig() {
       try {
@@ -577,22 +614,22 @@
 
     function loadAiConfigToUI() {
       const cfg = getAiConfig();
+      const modelName = normalizeModelName(cfg.model);
       if (cfg.apiKey) {
         document.getElementById('aiApiKeyInput').value = cfg.apiKey;
       }
-      if (cfg.model) {
-        document.getElementById('aiModelInput').value = cfg.model;
-      }
+      document.getElementById('aiModelInput').value = modelName;
       document.getElementById('autoAiToggle').checked = Boolean(cfg.autoRefine);
-      setAiStatus(cfg.apiKey ? `Siap (${cfg.model || 'gemini-2.5-flash'})` : 'AI belum dikonfigurasi');
+      setAiStatus(cfg.apiKey ? `Siap (${modelName})` : `AI belum dikonfigurasi • Model: ${modelName}`);
     }
 
     function saveAiConfigFromUI() {
       const apiKey = document.getElementById('aiApiKeyInput').value.trim();
-      const model = document.getElementById('aiModelInput').value.trim() || 'gemini-2.5-flash';
+      const model = normalizeModelName(document.getElementById('aiModelInput').value);
       const autoRefine = document.getElementById('autoAiToggle').checked;
+      document.getElementById('aiModelInput').value = model;
       localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ apiKey, model, autoRefine }));
-      setAiStatus(apiKey ? `Tersimpan (${model})` : 'API Key kosong');
+      setAiStatus(apiKey ? `Tersimpan (${model})` : 'API Key kosong', !apiKey);
     }
 
     function toggleAutoAi(checked) {
@@ -608,8 +645,11 @@
 
     async function refineTextWithAI(rawText, speakerName = '') {
       const { apiKey, model } = getAiConfig();
-      if (!apiKey) {
-        throw new Error('API Key AI belum diisi.');
+      const cleanKey = String(apiKey || '').trim();
+      const cleanModel = normalizeModelName(model);
+
+      if (!cleanKey) {
+        throw new Error('API Key AI belum diisi. Masukkan API Key lalu klik "Simpan Pengaturan AI".');
       }
 
       const topic = document.getElementById('meetingTitle')?.value.trim() || '-';
@@ -630,25 +670,33 @@
         `Teks mentah: ${rawText}`
       ].filter(Boolean).join('\n');
 
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || 'gemini-2.5-flash')}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.2 }
-        })
-      });
+      let res;
+      try {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.2 }
+          })
+        });
+      } catch (networkErr) {
+        throw new Error(`Koneksi jaringan ke Gemini gagal (${networkErr?.message || 'Failed to fetch'}). Periksa koneksi internet, DNS, VPN, atau ekstensi browser.`);
+      }
 
       if (!res.ok) {
         const errBody = await res.text();
-        throw new Error(`Permintaan AI gagal (${res.status}): ${errBody}`);
+        throw new Error(buildFriendlyApiError(res.status, errBody, cleanModel));
       }
 
       const data = await res.json();
       const refined = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      return refined || rawText;
+      if (!refined) {
+        throw new Error('Respons Gemini kosong atau terblokir filter keamanan.');
+      }
+      return refined;
     }
 
     function enqueueAutoAiRefinement(entryIndex) {
@@ -680,7 +728,7 @@
           setAiStatus('Koreksi AI selesai');
         } catch (err) {
           console.warn('Auto AI error:', err);
-          setAiStatus('Gagal koreksi otomatis', true);
+          setAiStatus(err.message || 'Gagal koreksi otomatis', true);
           break;
         }
       }
@@ -710,8 +758,9 @@
         setAiStatus('Entri berhasil diperbaiki AI');
       } catch (err) {
         console.error(err);
-        setAiStatus('Gagal memperbaiki entri', true);
-        alert(err.message || 'Gagal menghubungi layanan AI.');
+        const msg = err.message || 'Gagal menghubungi layanan AI.';
+        setAiStatus(msg, true);
+        alert(`Gagal koreksi AI:\n${msg}`);
       } finally {
         refiningEntryIndex = null;
         renderTranscriptBox();
@@ -744,8 +793,9 @@
           }
         } catch (err) {
           console.error(err);
-          setAiStatus(`Berhenti di entri #${i + 1}`, true);
-          alert(err.message || 'Terjadi kesalahan saat merapikan transkrip.');
+          const msg = err.message || 'Terjadi kesalahan saat merapikan transkrip.';
+          setAiStatus(`Berhenti di entri #${i + 1}: ${msg}`, true);
+          alert(`Gagal merapikan transkrip:\n${msg}`);
           break;
         }
       }
