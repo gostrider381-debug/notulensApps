@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Notulensi Rapat Studio Pro</title>
+  <title>Notulensi Rapat Studio Pro (Lokal & Audio)</title>
   <!-- Google Fonts: Inter -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <!-- Bootstrap 5 CSS -->
@@ -55,6 +55,7 @@
     .btn-export-pdf { background-color: #881337; color: #f43f5e; border: 1px solid #9f1239; }
     .btn-copy { background-color: #064e3b; color: #34d399; border: 1px solid #065f46; }
     .btn-new-session { background-color: #172554; color: #38bdf8; border: 1px solid #0369a1; }
+    .btn-export-audio { background-color: #311042; color: #c084fc; border: 1px solid #6b21a8; }
     .btn-action-top { border-radius: 6px; font-size: 0.8rem; font-weight: 500; padding: 6px 12px; }
     .btn-action-top:hover { opacity: 0.9; }
 
@@ -244,13 +245,14 @@
       </div>
       <div>
         <h1 class="h6 mb-0 fw-bold text-white">Notulensi Rapat Studio Pro</h1>
-        <span class="text-muted" style="font-size: 0.75rem;">Perekam Suara & Transkripsi Real-Time Otomatis</span>
+        <span class="text-muted" style="font-size: 0.75rem;">Perekam Suara, Rekaman Audio & Transkripsi Lokal (Tanpa API)</span>
       </div>
     </div>
 
     <!-- Top Action Buttons -->
     <div class="d-flex flex-wrap align-items-center gap-2 mt-2 mt-md-0">
       <button class="btn btn-action-top btn-new-session" onclick="saveAndStartNewMeeting()"><i class="fas fa-folder-plus me-1"></i> Simpan & Rapat Baru</button>
+      <button id="btnDownloadAudioTop" class="btn btn-action-top btn-export-audio" onclick="downloadRecordedAudio()" disabled title="Unduh hasil rekaman audio sesi ini"><i class="fas fa-file-audio me-1"></i> Audio</button>
       <button class="btn btn-action-top btn-export-txt" onclick="exportToTxt()"><i class="fas fa-file-alt me-1"></i> TXT</button>
       <button class="btn btn-action-top btn-export-doc" onclick="exportToWord()"><i class="fas fa-file-word me-1"></i> DOCX</button>
       <button class="btn btn-action-top btn-export-pdf" onclick="window.print()"><i class="fas fa-print me-1"></i> PDF</button>
@@ -263,10 +265,10 @@
   <div class="container-fluid p-4">
     <div class="row g-3">
       
-      <!-- KOLOM 1: Control, Speaker Pills, Koreksi AI & Kamus Koreksi -->
+      <!-- KOLOM 1: Control, Audio Player/Transkrip Lokal, Speaker Pills & Kamus Koreksi -->
       <div class="col-xl-2 col-lg-3">
         
-        <!-- Card Kontrol Suara -->
+        <!-- Card Kontrol Suara & Rekaman Audio -->
         <div class="card card-dark p-3 mb-3">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <span class="card-title-header text-uppercase text-muted" style="font-size: 0.75rem; letter-spacing: 1px;">KONTROL SUARA</span>
@@ -276,6 +278,12 @@
           <div class="text-center py-2 mb-2">
             <div id="timerDisplay" class="timer-display">00:00:00</div>
             <div id="micHealthText" class="text-muted mt-1" style="font-size: 0.72rem;">Mikrofon siaga</div>
+            <div id="audioRecorderStatus" class="text-muted mt-1" style="font-size: 0.7rem;">Belum ada rekaman audio</div>
+          </div>
+
+          <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" id="fastCaptureToggle" checked onchange="syncFastCaptureSetting()" title="Lebih cepat mengunci kalimat saat bicara ngebut">
+            <label class="form-check-label text-muted" for="fastCaptureToggle" style="font-size: 0.72rem;">Mode Tangkap Cepat</label>
           </div>
 
           <div class="d-flex gap-2">
@@ -287,9 +295,49 @@
             </button>
           </div>
 
-          <button id="btnRefreshMic" type="button" class="btn btn-sm btn-outline-secondary text-info border-secondary w-100 mt-2 d-none" onclick="forceRefreshRecognition(true)">
+          <button id="btnRefreshMic" type="button" class="btn btn-sm btn-outline-secondary text-info border-secondary w-100 mt-2 d-none" onclick="forceRefreshRecognition(true, false)">
             <i class="fas fa-sync-alt me-1"></i> Pancing / Segarkan Mic
           </button>
+
+          <button id="btnDownloadAudioCard" type="button" class="btn btn-sm btn-outline-info w-100 mt-2" onclick="downloadRecordedAudio()" disabled>
+            <i class="fas fa-download me-1"></i> Unduh File Audio
+          </button>
+        </div>
+
+        <!-- Card Pemutar & Transkripsi Audio Lokal -->
+        <div class="card card-dark p-3 mb-3">
+          <span class="card-title-header text-white mb-1"><i class="fas fa-headphones text-info"></i> Audio & Tulis Ulang</span>
+          <span class="text-muted d-block mb-2" style="font-size: 0.72rem;">Impor (.webm, .m4a, .mp3, .wav) atau putar ulang</span>
+
+          <button type="button" class="btn btn-sm btn-outline-primary w-100 mb-2 py-1" style="font-size: 0.76rem;" onclick="triggerExternalAudioImport()">
+            <i class="fas fa-folder-open me-1"></i> Impor File Audio
+          </button>
+          <input type="file" id="importExternalAudioInput" accept=".webm,.m4a,.mp3,.wav,audio/*" class="d-none" onchange="importExternalAudioFile(event)">
+
+          <audio id="audioPlaybackPlayer" controls class="w-100 mb-2" style="height: 32px;"></audio>
+
+          <div class="d-flex gap-1 mb-2">
+            <select id="playbackSpeedSelect" class="form-select form-control-dark py-1 px-2" style="font-size: 0.75rem;" onchange="changePlaybackSpeed()">
+              <option value="1">1.0x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+              <option value="2">2.0x</option>
+            </select>
+            <select id="localModelSelect" class="form-select form-control-dark py-1 px-2" style="font-size: 0.75rem;">
+              <option value="Xenova/whisper-tiny">Tiny (Cepat)</option>
+              <option value="Xenova/whisper-base" selected>Base (Seimbang)</option>
+            </select>
+          </div>
+
+          <button type="button" id="btnTranscribeLocalAudio" class="btn btn-sm btn-outline-info w-100 mb-2 py-1" style="font-size: 0.76rem;" onclick="transcribeAudioLocally()" disabled>
+            <i class="fas fa-file-lines me-1"></i> Transkrip Audio Lokal
+          </button>
+
+          <textarea id="audioDraftTextarea" class="form-control form-control-dark mb-1" rows="2" placeholder="Ketik/edit tulisan dari audio yang diputar..." style="font-size: 0.78rem;"></textarea>
+          <button type="button" class="btn btn-sm btn-outline-success w-100 py-1" style="font-size: 0.74rem;" onclick="insertAudioDraftToTranscript()">
+            <i class="fas fa-plus me-1"></i> Masukkan Tulisan ke Transkrip
+          </button>
+          <div id="localSttStatus" class="text-muted mt-2" style="font-size: 0.7rem;">Menunggu rekaman atau file audio</div>
         </div>
 
         <!-- Card Peserta & Pembicara -->
@@ -314,33 +362,6 @@
           </div>
         </div>
 
-        <!-- Card Koreksi AI Otomatis -->
-        <div class="card card-dark p-3 mb-3">
-          <div class="d-flex justify-content-between align-items-center mb-1">
-            <span class="card-title-header text-white"><i class="fas fa-robot text-info"></i> Koreksi AI</span>
-            <div class="form-check form-switch m-0">
-              <input class="form-check-input" type="checkbox" id="autoAiToggle" onchange="toggleAutoAi(this.checked)" title="Otomatis koreksi kalimat final dengan AI">
-              <label class="form-check-label text-muted" for="autoAiToggle" style="font-size: 0.72rem;">Auto</label>
-            </div>
-          </div>
-          <span class="text-muted d-block mb-2" style="font-size: 0.72rem;">API Key disimpan lokal di browser ini</span>
-
-          <div class="mb-2">
-            <input type="password" id="aiApiKeyInput" class="form-control form-control-dark py-1 px-2 mb-1" placeholder="Gemini API Key..." style="font-size:0.78rem;">
-            <input type="text" id="aiModelInput" class="form-control form-control-dark py-1 px-2" placeholder="Model (misal: gemini-3.5-flash-lite)" value="gemini-3.5-flash-lite" style="font-size:0.78rem;">
-          </div>
-
-          <div class="d-grid gap-1">
-            <button type="button" class="btn btn-sm btn-outline-info py-1" style="font-size:0.76rem;" onclick="saveAiConfigFromUI()">
-              <i class="fas fa-key me-1"></i> Simpan Pengaturan AI
-            </button>
-            <button type="button" id="btnRefineAllAi" class="btn btn-sm btn-info text-white py-1" style="font-size:0.76rem;" onclick="refineAllTranscriptsWithAI()">
-              <i class="fas fa-sparkles me-1"></i> Rapikan Semua dengan AI
-            </button>
-          </div>
-          <div id="aiStatusText" class="text-muted mt-2" style="font-size: 0.72rem;">AI belum dikonfigurasi</div>
-        </div>
-
         <!-- Card Kamus Koreksi Otomatis -->
         <div class="card card-dark p-3">
           <div class="d-flex justify-content-between align-items-center mb-1">
@@ -361,7 +382,25 @@
             <i class="fas fa-plus me-1"></i> Tambah Aturan Koreksi
           </button>
 
-          <div id="dictionaryList" style="max-height: 150px; overflow-y: auto;">
+          <button type="button" class="btn btn-sm btn-outline-secondary text-light w-100 mb-2 py-1" style="font-size:0.74rem;" onclick="applyDictionaryToAllEntries()">
+            <i class="fas fa-repeat me-1"></i> Terapkan Kamus ke Semua Entri
+          </button>
+
+          <div class="row g-1 mb-2">
+            <div class="col-6">
+              <button type="button" class="btn btn-sm btn-outline-success w-100 py-1" style="font-size:0.72rem;" onclick="exportDictionaryJson()" title="Ekspor kamus koreksi ke file JSON">
+                <i class="fas fa-file-export me-1"></i> Ekspor
+              </button>
+            </div>
+            <div class="col-6">
+              <button type="button" class="btn btn-sm btn-outline-warning w-100 py-1" style="font-size:0.72rem;" onclick="triggerDictionaryImport()" title="Impor kamus koreksi dari file JSON">
+                <i class="fas fa-file-import me-1"></i> Impor
+              </button>
+            </div>
+          </div>
+          <input type="file" id="importDictionaryFileInput" accept=".json,application/json" class="d-none" onchange="importDictionaryJson(event)">
+
+          <div id="dictionaryList" style="max-height: 180px; overflow-y: auto;">
             <div class="text-center text-muted fst-italic py-2" style="font-size: 0.78rem;">Belum ada aturan koreksi.</div>
           </div>
         </div>
@@ -462,6 +501,21 @@
             <span class="card-title-header text-white"><i class="fas fa-history text-info"></i> Riwayat Rapat</span>
             <span id="historyCount" class="text-muted" style="font-size: 0.75rem;">0 Sesi</span>
           </div>
+
+          <div class="row g-1 mb-2">
+            <div class="col-6">
+              <button type="button" class="btn btn-sm btn-outline-success w-100 py-1" style="font-size:0.72rem;" onclick="exportHistoryJson()" title="Ekspor semua riwayat rapat ke JSON">
+                <i class="fas fa-download me-1"></i> Ekspor
+              </button>
+            </div>
+            <div class="col-6">
+              <button type="button" class="btn btn-sm btn-outline-warning w-100 py-1" style="font-size:0.72rem;" onclick="triggerHistoryImport()" title="Impor riwayat rapat dari JSON">
+                <i class="fas fa-upload me-1"></i> Impor
+              </button>
+            </div>
+          </div>
+          <input type="file" id="importHistoryFileInput" accept=".json,application/json" class="d-none" onchange="importHistoryJson(event)">
+
           <div id="historyList" style="max-height: 210px; overflow-y: auto;">
             <div class="text-center text-muted fst-italic py-2" style="font-size: 0.8rem;">Belum ada riwayat rapat tersimpan.</div>
           </div>
@@ -475,7 +529,7 @@
           <div class="d-flex justify-content-between align-items-center mb-2">
             <div>
               <span class="card-title-header text-white"><i class="fas fa-sparkles text-info"></i> Ringkasan Otomatis</span>
-              <span class="text-muted d-block" style="font-size: 0.72rem;">Disusun otomatis dari percakapan & catatan</span>
+              <span class="text-muted d-block" style="font-size: 0.72rem;">Disusun lokal dari percakapan & catatan</span>
             </div>
             <div class="d-flex gap-1">
               <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" style="font-size: 0.72rem;" title="Perbarui Ringkasan" onclick="renderAutoSummary()">
@@ -500,21 +554,32 @@
 
   <!-- JavaScript Logika Aplikasi -->
   <script>
-    const STORAGE_KEY = 'notulensi_studio_pro_v3';
-    const AI_CONFIG_KEY = 'notulensi_ai_config_v1';
-    const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+    const STORAGE_KEY = 'notulensi_studio_pro_v4_local';
     const DEFAULT_SPEAKERS = ['Budi (Host)', 'Siti (Notulis)', 'Andi'];
-    const STALL_TIMEOUT_MS = 18000;
+    const STALL_TIMEOUT_MS = 14000;
     const AUTO_REFRESH_INTERVAL_MS = 60000;
+    const SILENCE_WINDOW_MS = 1500;
 
     let recognition;
     let restartTimeout = null;
+    let fastCommitTimeout = null;
     let watchdogInterval = null;
     let autoRefreshInterval = null;
     let isRecognitionRunning = false;
     let lastActivityTimestamp = 0;
     let lastAutoRefreshTimestamp = 0;
     let consecutiveStalls = 0;
+    let isFastCaptureEnabled = true;
+
+    // Perekaman Audio (MediaRecorder) & Pemutar Lokal
+    let audioRecorder = null;
+    let audioRecorderStream = null;
+    let recordedAudioChunks = [];
+    let recordedAudioBlob = null;
+    let recordedAudioMime = 'audio/webm';
+    let playbackObjectUrl = null;
+    let localTranscriberPipeline = null;
+    let loadedTranscriberModelId = '';
 
     let currentSessionId = '';
     let meetingHistory = [];
@@ -522,19 +587,15 @@
 
     let transcriptEntries = []; 
     let editingEntryIndex = null;
-    let refiningEntryIndex = null;
     let isAutoScrollEnabled = true;
     let actionItems = [];
     let currentInterim = '';
+    let lastCommittedInterim = '';
     let isRecording = false;
     let activeSpeaker = 'Budi (Host)';
     let participantsArray = [...DEFAULT_SPEAKERS];
     let timerInterval;
     let secondsElapsed = 0;
-
-    // Antrean Koreksi AI Otomatis
-    let aiQueue = [];
-    let isProcessingAiQueue = false;
 
     function escapeHtml(str) {
       return String(str || '')
@@ -546,11 +607,6 @@
 
     function escapeRegex(str) {
       return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    }
-
-    function normalizeModelName(modelStr) {
-      const cleaned = String(modelStr || '').trim().replace(/^models\//i, '');
-      return cleaned || DEFAULT_MODEL;
     }
 
     function formatDuration(totalSeconds) {
@@ -573,11 +629,321 @@
       el.className = isAlert ? 'text-warning mt-1' : 'text-muted mt-1';
     }
 
-    function setAiStatus(msg, isAlert = false) {
-      const el = document.getElementById('aiStatusText');
+    function setAudioStatus(msg, isHighlight = false) {
+      const el = document.getElementById('audioRecorderStatus');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = isHighlight ? 'text-info mt-1' : 'text-muted mt-1';
+    }
+
+    function setLocalSttStatus(msg, isAlert = false) {
+      const el = document.getElementById('localSttStatus');
       if (!el) return;
       el.textContent = msg;
       el.className = isAlert ? 'text-warning mt-2' : 'text-muted mt-2';
+    }
+
+    function syncFastCaptureSetting() {
+      const toggle = document.getElementById('fastCaptureToggle');
+      isFastCaptureEnabled = Boolean(toggle ? toggle.checked : true);
+      if (!isFastCaptureEnabled) {
+        clearTimeout(fastCommitTimeout);
+      }
+    }
+
+    function updateAudioActionButtons() {
+      const hasAudio = Boolean(recordedAudioBlob && recordedAudioBlob.size > 0);
+      const btnTop = document.getElementById('btnDownloadAudioTop');
+      const btnCard = document.getElementById('btnDownloadAudioCard');
+      const btnLocalStt = document.getElementById('btnTranscribeLocalAudio');
+      if (btnTop) btnTop.disabled = !hasAudio;
+      if (btnCard) btnCard.disabled = !hasAudio;
+      if (btnLocalStt) btnLocalStt.disabled = !hasAudio;
+    }
+
+    function triggerExternalAudioImport() {
+      if (isRecording) {
+        return alert('Hentikan perekaman aktif terlebih dahulu sebelum mengimpor file audio eksternal.');
+      }
+      const input = document.getElementById('importExternalAudioInput');
+      if (input) {
+        input.value = '';
+        input.click();
+      }
+    }
+
+    function importExternalAudioFile(event) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+
+      const allowedExt = /\.(webm|m4a|mp3|wav)$/i;
+      const allowedMime = /^(audio\/(webm|mp4|m4a|x-m4a|mpeg|mp3|wav|x-wav|ogg)|application\/octet-stream)$/i;
+      if (!allowedExt.test(file.name) && !allowedMime.test(file.type)) {
+        return alert('Format file belum didukung. Gunakan file .webm, .m4a, .mp3, atau .wav.');
+      }
+
+      const inferredMime = file.type || (
+        /\.m4a$/i.test(file.name) ? 'audio/mp4' :
+        /\.mp3$/i.test(file.name) ? 'audio/mpeg' :
+        /\.wav$/i.test(file.name) ? 'audio/wav' : 'audio/webm'
+      );
+
+      recordedAudioChunks = [];
+      recordedAudioMime = inferredMime;
+      recordedAudioBlob = new Blob([file], { type: inferredMime });
+
+      const sizeKb = Math.max(1, Math.round(recordedAudioBlob.size / 1024));
+      setAudioStatus(`File: ${file.name} (${sizeKb} KB)`, true);
+      attachAudioToPlayer(recordedAudioBlob);
+      updateAudioActionButtons();
+      setLocalSttStatus('File audio siap diputar atau ditranskrip lokal');
+    }
+
+    function attachAudioToPlayer(blob) {
+      const player = document.getElementById('audioPlaybackPlayer');
+      if (playbackObjectUrl) {
+        URL.revokeObjectURL(playbackObjectUrl);
+        playbackObjectUrl = null;
+      }
+      if (!player) return;
+
+      if (blob && blob.size > 0) {
+        playbackObjectUrl = URL.createObjectURL(blob);
+        player.src = playbackObjectUrl;
+        changePlaybackSpeed();
+        setLocalSttStatus('Audio siap diputar atau ditranskrip lokal');
+      } else {
+        player.removeAttribute('src');
+        player.load();
+        setLocalSttStatus('Menunggu rekaman atau file audio');
+      }
+    }
+
+    function changePlaybackSpeed() {
+      const player = document.getElementById('audioPlaybackPlayer');
+      const speedSelect = document.getElementById('playbackSpeedSelect');
+      if (!player || !speedSelect) return;
+      player.playbackRate = parseFloat(speedSelect.value || '1') || 1;
+    }
+
+    function insertAudioDraftToTranscript() {
+      const draftEl = document.getElementById('audioDraftTextarea');
+      if (!draftEl) return;
+      const text = draftEl.value.trim();
+      if (!text) return;
+      appendTranscriptText(text, activeSpeaker);
+      draftEl.value = '';
+    }
+
+    async function decodeBlobToMono16kFloat32(blob) {
+      const arrayBuffer = await blob.arrayBuffer();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) {
+        throw new Error('AudioContext tidak didukung di browser ini.');
+      }
+      const audioCtx = new AudioCtx();
+      try {
+        const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+        const targetSampleRate = 16000;
+        const length = Math.max(1, Math.ceil(decoded.duration * targetSampleRate));
+        const offlineCtx = new OfflineAudioContext(1, length, targetSampleRate);
+        const source = offlineCtx.createBufferSource();
+        source.buffer = decoded;
+        source.connect(offlineCtx.destination);
+        source.start(0);
+        const rendered = await offlineCtx.startRendering();
+        return rendered.getChannelData(0);
+      } finally {
+        try { await audioCtx.close(); } catch (_) {}
+      }
+    }
+
+    async function getLocalWhisperPipeline(modelId) {
+      if (localTranscriberPipeline && loadedTranscriberModelId === modelId) {
+        return localTranscriberPipeline;
+      }
+      setLocalSttStatus(`Mengunduh/menyiapkan model ${modelId}...`);
+      const module = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1/+esm');
+      if (!module || typeof module.pipeline !== 'function') {
+        throw new Error('Gagal memuat modul Transformers lokal.');
+      }
+      localTranscriberPipeline = await module.pipeline('automatic-speech-recognition', modelId, {
+        progress_callback: (info) => {
+          if (info && info.status === 'progress' && typeof info.progress === 'number') {
+            setLocalSttStatus(`Memuat model: ${Math.round(info.progress)}%`);
+          }
+        }
+      });
+      loadedTranscriberModelId = modelId;
+      return localTranscriberPipeline;
+    }
+
+    async function transcribeAudioLocally() {
+      if (!recordedAudioBlob || recordedAudioBlob.size === 0) {
+        return alert('Belum ada rekaman atau file audio untuk ditranskripsikan.');
+      }
+
+      const btn = document.getElementById('btnTranscribeLocalAudio');
+      const draftEl = document.getElementById('audioDraftTextarea');
+      const modelId = document.getElementById('localModelSelect')?.value || 'Xenova/whisper-base';
+
+      if (btn) btn.disabled = true;
+
+      try {
+        setLocalSttStatus('Menyiapkan audio 16kHz...');
+        const audioData = await decodeBlobToMono16kFloat32(recordedAudioBlob);
+        const transcriber = await getLocalWhisperPipeline(modelId);
+
+        setLocalSttStatus('Mentranskripsikan audio secara lokal...');
+        const output = await transcriber(audioData, {
+          language: 'indonesian',
+          task: 'transcribe',
+          chunk_length_s: 25,
+          stride_length_s: 4
+        });
+
+        const rawText = String(output?.text || '').trim();
+        const cleanedText = applyCorrections(rawText);
+
+        if (cleanedText) {
+          if (draftEl) {
+            draftEl.value = draftEl.value.trim()
+              ? `${draftEl.value.trim()} ${cleanedText}`
+              : cleanedText;
+          }
+          appendTranscriptText(cleanedText, activeSpeaker);
+          setLocalSttStatus('Selesai ditranskrip ke transkrip');
+        } else {
+          setLocalSttStatus('Tidak ada ucapan jelas terdeteksi');
+        }
+      } catch (err) {
+        console.error('Local STT error:', err);
+        const msg = err?.message || 'Gagal menjalankan transkripsi audio lokal.';
+        setLocalSttStatus(msg, true);
+        alert(`Gagal transkrip audio lokal:\n${msg}`);
+      } finally {
+        if (btn) btn.disabled = false;
+        updateAudioActionButtons();
+      }
+    }
+
+    function getAudioExtensionFromMime(mime) {
+      const lower = String(mime || '').toLowerCase();
+      if (lower.includes('ogg')) return 'ogg';
+      if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a';
+      if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3';
+      if (lower.includes('wav')) return 'wav';
+      return 'webm';
+    }
+
+    function appendTranscriptText(text, speaker = activeSpeaker) {
+      const cleaned = applyCorrections(String(text || '').trim());
+      if (!cleaned) return;
+
+      const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      const lastEntry = transcriptEntries[transcriptEntries.length - 1];
+
+      if (lastEntry && lastEntry.speaker === speaker) {
+        const currentLower = lastEntry.text.toLowerCase();
+        const incomingLower = cleaned.toLowerCase();
+        if (!currentLower.endsWith(incomingLower)) {
+          lastEntry.text = applyCorrections(`${lastEntry.text} ${cleaned}`);
+        }
+      } else {
+        transcriptEntries.push({ speaker, time: timeNow, text: cleaned });
+      }
+
+      renderTranscriptBox();
+      syncCurrentSessionToHistory();
+    }
+
+    // Perekaman Audio dengan MediaRecorder
+    async function startAudioRecordingStream() {
+      stopAudioRecordingStream(false);
+      recordedAudioChunks = [];
+      recordedAudioBlob = null;
+      attachAudioToPlayer(null);
+      updateAudioActionButtons();
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        setAudioStatus('Browser tidak mendukung perekam audio file');
+        return;
+      }
+
+      try {
+        audioRecorderStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        });
+
+        const candidateTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+        const chosenMime = candidateTypes.find(t => MediaRecorder.isTypeSupported(t)) || '';
+        recordedAudioMime = chosenMime || 'audio/webm';
+
+        audioRecorder = chosenMime
+          ? new MediaRecorder(audioRecorderStream, { mimeType: chosenMime })
+          : new MediaRecorder(audioRecorderStream);
+
+        audioRecorder.ondataavailable = function(event) {
+          if (event.data && event.data.size > 0) {
+            recordedAudioChunks.push(event.data);
+          }
+        };
+
+        audioRecorder.onstop = function() {
+          if (recordedAudioChunks.length > 0) {
+            const finalMime = audioRecorder?.mimeType || recordedAudioMime;
+            recordedAudioBlob = new Blob(recordedAudioChunks, { type: finalMime });
+            const sizeKb = Math.max(1, Math.round(recordedAudioBlob.size / 1024));
+            setAudioStatus(`Audio siap diunduh (${sizeKb} KB)`, true);
+            attachAudioToPlayer(recordedAudioBlob);
+          } else {
+            setAudioStatus('Rekaman audio kosong');
+            attachAudioToPlayer(null);
+          }
+          updateAudioActionButtons();
+        };
+
+        audioRecorder.start(4000);
+        setAudioStatus('Merekam audio ke file...', true);
+      } catch (err) {
+        console.warn('Gagal memulai MediaRecorder:', err);
+        setAudioStatus('Izin audio terpisah tidak aktif');
+      }
+    }
+
+    function stopAudioRecordingStream(finalizeBlob = true) {
+      if (audioRecorder && audioRecorder.state !== 'inactive') {
+        try {
+          if (finalizeBlob) {
+            audioRecorder.stop();
+          }
+        } catch (_) {}
+      }
+      if (audioRecorderStream) {
+        audioRecorderStream.getTracks().forEach(track => track.stop());
+        audioRecorderStream = null;
+      }
+      audioRecorder = null;
+    }
+
+    function downloadRecordedAudio() {
+      if (!recordedAudioBlob || recordedAudioBlob.size === 0) {
+        return alert('Belum ada hasil rekaman atau file audio yang tersedia untuk diunduh.');
+      }
+
+      const rawTitle = document.getElementById('meetingTitle')?.value.trim() || 'Rekaman_Rapat';
+      const safeTitle = rawTitle.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const ext = getAudioExtensionFromMime(recordedAudioBlob.type || recordedAudioMime);
+      const url = URL.createObjectURL(recordedAudioBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeTitle}.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
     function updateJumpButtonVisibility() {
@@ -604,240 +970,6 @@
       isAutoScrollEnabled = true;
       box.scrollTop = box.scrollHeight;
       updateJumpButtonVisibility();
-    }
-
-    function buildFriendlyApiError(status, rawBody, modelName) {
-      let apiDetail = '';
-      try {
-        const parsed = JSON.parse(rawBody);
-        apiDetail = parsed?.error?.message || '';
-      } catch (_) {
-        apiDetail = String(rawBody || '').trim();
-      }
-
-      let hint = '';
-      if (status === 404) {
-        hint = `Model "${modelName}" tidak ditemukan atau tidak tersedia untuk API Key/endpoint ini. Periksa nama model di pengaturan AI.`;
-      } else if (status === 400) {
-        hint = 'Permintaan tidak valid (400). Periksa API Key atau format nama model.';
-      } else if (status === 401 || status === 403) {
-        hint = 'Akses ditolak (401/403). Periksa apakah API Key valid, aktif, dan tidak dibatasi.';
-      } else if (status === 429) {
-        hint = 'Batas kuota atau kecepatan permintaan tercapai (429). Tunggu sebentar lalu coba lagi.';
-      } else if (status >= 500) {
-        hint = `Gangguan sementara di server Gemini (${status}). Coba lagi beberapa saat.`;
-      }
-
-      const parts = [
-        `HTTP ${status}`,
-        hint,
-        apiDetail ? `Detail API: ${apiDetail}` : ''
-      ].filter(Boolean);
-
-      return parts.join(' — ');
-    }
-
-    // Konfigurasi & Koreksi AI
-    function getAiConfig() {
-      try {
-        return JSON.parse(localStorage.getItem(AI_CONFIG_KEY) || '{}');
-      } catch (_) {
-        return {};
-      }
-    }
-
-    function loadAiConfigToUI() {
-      const cfg = getAiConfig();
-      const modelName = normalizeModelName(cfg.model);
-      if (cfg.apiKey) {
-        document.getElementById('aiApiKeyInput').value = cfg.apiKey;
-      }
-      document.getElementById('aiModelInput').value = modelName;
-      document.getElementById('autoAiToggle').checked = Boolean(cfg.autoRefine);
-      setAiStatus(cfg.apiKey ? `Siap (${modelName})` : `AI belum dikonfigurasi • Model: ${modelName}`);
-    }
-
-    function saveAiConfigFromUI() {
-      const apiKey = document.getElementById('aiApiKeyInput').value.trim();
-      const model = normalizeModelName(document.getElementById('aiModelInput').value);
-      const autoRefine = document.getElementById('autoAiToggle').checked;
-      document.getElementById('aiModelInput').value = model;
-      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ apiKey, model, autoRefine }));
-      setAiStatus(apiKey ? `Tersimpan (${model})` : 'API Key kosong', !apiKey);
-    }
-
-    function toggleAutoAi(checked) {
-      const cfg = getAiConfig();
-      cfg.autoRefine = Boolean(checked);
-      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(cfg));
-      if (checked && !cfg.apiKey) {
-        setAiStatus('Isi API Key terlebih dahulu', true);
-      } else {
-        setAiStatus(checked ? 'Auto-Koreksi AI aktif' : 'Auto-Koreksi AI nonaktif');
-      }
-    }
-
-    async function refineTextWithAI(rawText, speakerName = '') {
-      const { apiKey, model } = getAiConfig();
-      const cleanKey = String(apiKey || '').trim();
-      const cleanModel = normalizeModelName(model);
-
-      if (!cleanKey) {
-        throw new Error('API Key AI belum diisi. Masukkan API Key lalu klik "Simpan Pengaturan AI".');
-      }
-
-      const topic = document.getElementById('meetingTitle')?.value.trim() || '-';
-      const rulesText = Array.isArray(correctionRules)
-        ? correctionRules.map(r => `"${r.wrong}" -> "${r.right}"`).join(', ')
-        : '';
-      const speakersText = Array.isArray(participantsArray)
-        ? participantsArray.join(', ')
-        : '';
-
-      const prompt = [
-        'Perbaiki kesalahan salah dengar speech-to-text, ejaan, dan tanda baca pada teks rapat bahasa Indonesia berikut.',
-        'Pertahankan makna asli, jangan menambah informasi baru, dan keluarkan HANYA teks hasil perbaikan tanpa penjelasan.',
-        topic !== '-' ? `Topik rapat: ${topic}` : '',
-        speakersText ? `Daftar peserta: ${speakersText}` : '',
-        speakerName ? `Pembicara: ${speakerName}` : '',
-        rulesText ? `Prioritas istilah/koreksi: ${rulesText}` : '',
-        `Teks mentah: ${rawText}`
-      ].filter(Boolean).join('\n');
-
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
-
-      let res;
-      try {
-        res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.2 }
-          })
-        });
-      } catch (networkErr) {
-        throw new Error(`Koneksi jaringan ke Gemini gagal (${networkErr?.message || 'Failed to fetch'}). Periksa koneksi internet, DNS, VPN, atau ekstensi browser.`);
-      }
-
-      if (!res.ok) {
-        const errBody = await res.text();
-        throw new Error(buildFriendlyApiError(res.status, errBody, cleanModel));
-      }
-
-      const data = await res.json();
-      const refined = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (!refined) {
-        throw new Error('Respons Gemini kosong atau terblokir filter keamanan.');
-      }
-      return refined;
-    }
-
-    function enqueueAutoAiRefinement(entryIndex) {
-      const cfg = getAiConfig();
-      if (!cfg.autoRefine || !cfg.apiKey) return;
-      if (!aiQueue.includes(entryIndex)) {
-        aiQueue.push(entryIndex);
-      }
-      processAiQueue();
-    }
-
-    async function processAiQueue() {
-      if (isProcessingAiQueue || aiQueue.length === 0) return;
-      isProcessingAiQueue = true;
-
-      while (aiQueue.length > 0) {
-        const idx = aiQueue.shift();
-        const entry = transcriptEntries[idx];
-        if (!entry || !entry.text) continue;
-
-        try {
-          setAiStatus(`AI mengoreksi entri #${idx + 1}...`);
-          const refined = await refineTextWithAI(entry.text, entry.speaker);
-          if (transcriptEntries[idx] && refined && refined !== transcriptEntries[idx].text) {
-            transcriptEntries[idx].text = applyCorrections(refined);
-            renderTranscriptBox();
-            syncCurrentSessionToHistory();
-          }
-          setAiStatus('Koreksi AI selesai');
-        } catch (err) {
-          console.warn('Auto AI error:', err);
-          setAiStatus(err.message || 'Gagal koreksi otomatis', true);
-          break;
-        }
-      }
-
-      isProcessingAiQueue = false;
-    }
-
-    async function refineEntryWithAI(index) {
-      const entry = transcriptEntries[index];
-      if (!entry || !entry.text) return;
-
-      const { apiKey } = getAiConfig();
-      if (!apiKey) {
-        return alert('Masukkan dan simpan API Key AI terlebih dahulu di panel Koreksi AI.');
-      }
-
-      refiningEntryIndex = index;
-      renderTranscriptBox();
-      setAiStatus(`Mengoreksi entri #${index + 1}...`);
-
-      try {
-        const refined = await refineTextWithAI(entry.text, entry.speaker);
-        if (transcriptEntries[index] && refined) {
-          transcriptEntries[index].text = applyCorrections(refined);
-          syncCurrentSessionToHistory();
-        }
-        setAiStatus('Entri berhasil diperbaiki AI');
-      } catch (err) {
-        console.error(err);
-        const msg = err.message || 'Gagal menghubungi layanan AI.';
-        setAiStatus(msg, true);
-        alert(`Gagal koreksi AI:\n${msg}`);
-      } finally {
-        refiningEntryIndex = null;
-        renderTranscriptBox();
-      }
-    }
-
-    async function refineAllTranscriptsWithAI() {
-      if (transcriptEntries.length === 0) {
-        return alert('Belum ada entri transkrip untuk dirapikan.');
-      }
-
-      const { apiKey } = getAiConfig();
-      if (!apiKey) {
-        return alert('Masukkan dan simpan API Key AI terlebih dahulu di panel Koreksi AI.');
-      }
-
-      const btn = document.getElementById('btnRefineAllAi');
-      if (btn) btn.disabled = true;
-
-      let updatedCount = 0;
-      for (let i = 0; i < transcriptEntries.length; i++) {
-        const currentEntry = transcriptEntries[i];
-        if (!currentEntry || !currentEntry.text) continue;
-        setAiStatus(`Merapikan ${i + 1} dari ${transcriptEntries.length}...`);
-        try {
-          const refined = await refineTextWithAI(currentEntry.text, currentEntry.speaker);
-          if (refined && refined !== currentEntry.text) {
-            transcriptEntries[i].text = applyCorrections(refined);
-            updatedCount++;
-          }
-        } catch (err) {
-          console.error(err);
-          const msg = err.message || 'Terjadi kesalahan saat merapikan transkrip.';
-          setAiStatus(`Berhenti di entri #${i + 1}: ${msg}`, true);
-          alert(`Gagal merapikan transkrip:\n${msg}`);
-          break;
-        }
-      }
-
-      renderTranscriptBox();
-      syncCurrentSessionToHistory();
-      setAiStatus(`Selesai (${updatedCount} entri diperbarui)`);
-      if (btn) btn.disabled = false;
     }
 
     // Penyusun Ringkasan Otomatis Berbasis Aturan Lokal
@@ -1006,6 +1138,16 @@
       return result.replace(/\s+/g, ' ').trim();
     }
 
+    function applyDictionaryToAllEntries() {
+      if (transcriptEntries.length === 0 || correctionRules.length === 0) return;
+      transcriptEntries = transcriptEntries.map(entry => ({
+        ...entry,
+        text: applyCorrections(entry.text)
+      }));
+      renderTranscriptBox();
+      syncCurrentSessionToHistory();
+    }
+
     function learnFromCorrection(oldText, newText) {
       const oldWords = String(oldText || '').trim().split(/\s+/).filter(Boolean);
       const newWords = String(newText || '').trim().split(/\s+/).filter(Boolean);
@@ -1032,7 +1174,7 @@
     function upsertDictionaryRule(wrong, right) {
       const w = String(wrong || '').trim();
       const r = String(right || '').trim();
-      if (!w || !r || w.toLowerCase() === r.toLowerCase()) return;
+      if (!w || !r || w.toLowerCase() === r.toLowerCase()) return false;
 
       const existingIdx = correctionRules.findIndex(item => item.wrong.toLowerCase() === w.toLowerCase());
       if (existingIdx >= 0) {
@@ -1040,7 +1182,7 @@
       } else {
         correctionRules.unshift({ wrong: w, right: r });
       }
-      persistStorage();
+      return true;
     }
 
     function addManualDictionaryRule() {
@@ -1050,7 +1192,9 @@
       const r = rightEl.value.trim();
       if (!w || !r) return;
 
-      upsertDictionaryRule(w, r);
+      if (upsertDictionaryRule(w, r)) {
+        persistStorage();
+      }
       wrongEl.value = '';
       rightEl.value = '';
       renderDictionaryList();
@@ -1064,6 +1208,69 @@
       correctionRules.splice(index, 1);
       persistStorage();
       renderDictionaryList();
+    }
+
+    function exportDictionaryJson() {
+      if (!Array.isArray(correctionRules) || correctionRules.length === 0) {
+        return alert('Belum ada aturan kamus koreksi untuk diekspor.');
+      }
+
+      const payload = {
+        app: 'Notulensi Rapat Studio Pro',
+        exportedAt: new Date().toISOString(),
+        rules: correctionRules
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'kamus_koreksi_rapat.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function triggerDictionaryImport() {
+      const fileInput = document.getElementById('importDictionaryFileInput');
+      if (fileInput) {
+        fileInput.value = '';
+        fileInput.click();
+      }
+    }
+
+    function importDictionaryJson(event) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(String(e.target?.result || ''));
+          const rawRules = Array.isArray(parsed)
+            ? parsed
+            : (Array.isArray(parsed?.rules) ? parsed.rules : []);
+
+          if (rawRules.length === 0) {
+            return alert('Format JSON tidak valid atau tidak berisi daftar aturan kamus.');
+          }
+
+          let importedCount = 0;
+          rawRules.forEach(item => {
+            if (item && typeof item.wrong === 'string' && typeof item.right === 'string') {
+              if (upsertDictionaryRule(item.wrong, item.right)) {
+                importedCount++;
+              }
+            }
+          });
+
+          persistStorage();
+          renderDictionaryList();
+          alert(`Berhasil mengimpor ${importedCount} aturan kamus koreksi.`);
+        } catch (err) {
+          console.error('Gagal mengimpor kamus JSON:', err);
+          alert('Gagal membaca file JSON. Pastikan file berasal dari ekspor kamus yang valid.');
+        }
+      };
+      reader.readAsText(file);
     }
 
     function renderDictionaryList() {
@@ -1109,9 +1316,7 @@
       currentSessionId = session.id;
       transcriptEntries = Array.isArray(session.transcriptEntries) ? session.transcriptEntries : [];
       editingEntryIndex = null;
-      refiningEntryIndex = null;
       isAutoScrollEnabled = true;
-      aiQueue = [];
       actionItems = Array.isArray(session.actionItems) ? session.actionItems : [];
       participantsArray = Array.isArray(session.participantsArray) && session.participantsArray.length > 0
         ? session.participantsArray
@@ -1125,6 +1330,7 @@
       document.getElementById('meetingNotes').value = session.notes || '';
       document.getElementById('timerDisplay').textContent = formatDuration(secondsElapsed);
       currentInterim = '';
+      lastCommittedInterim = '';
 
       updateSpeakerButtons();
       renderTranscriptBox();
@@ -1194,21 +1400,110 @@
       renderHistoryList();
     }
 
+    function exportHistoryJson() {
+      syncCurrentSessionToHistory();
+      if (!Array.isArray(meetingHistory) || meetingHistory.length === 0) {
+        return alert('Belum ada riwayat rapat untuk diekspor.');
+      }
+
+      const payload = {
+        app: 'Notulensi Rapat Studio Pro',
+        exportedAt: new Date().toISOString(),
+        history: meetingHistory
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'riwayat_rapat.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function triggerHistoryImport() {
+      const fileInput = document.getElementById('importHistoryFileInput');
+      if (fileInput) {
+        fileInput.value = '';
+        fileInput.click();
+      }
+    }
+
+    function importHistoryJson(event) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(String(e.target?.result || ''));
+          const rawSessions = Array.isArray(parsed)
+            ? parsed
+            : (Array.isArray(parsed?.history) ? parsed.history : []);
+
+          if (rawSessions.length === 0) {
+            return alert('Format JSON tidak valid atau tidak berisi riwayat rapat.');
+          }
+
+          let importedCount = 0;
+          rawSessions.forEach(sess => {
+            if (!sess || typeof sess !== 'object') return;
+            const cleanId = sess.id || ('rapat_' + Date.now() + '_' + importedCount);
+            const normalized = {
+              id: cleanId,
+              updatedAt: sess.updatedAt || new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+              title: String(sess.title || ''),
+              date: String(sess.date || getTodayDateString()),
+              location: String(sess.location || ''),
+              notes: String(sess.notes || ''),
+              transcriptEntries: Array.isArray(sess.transcriptEntries) ? sess.transcriptEntries : [],
+              actionItems: Array.isArray(sess.actionItems) ? sess.actionItems : [],
+              activeSpeaker: String(sess.activeSpeaker || DEFAULT_SPEAKERS[0]),
+              participantsArray: Array.isArray(sess.participantsArray) && sess.participantsArray.length > 0
+                ? sess.participantsArray
+                : [...DEFAULT_SPEAKERS],
+              secondsElapsed: typeof sess.secondsElapsed === 'number' ? sess.secondsElapsed : 0
+            };
+
+            const existingIdx = meetingHistory.findIndex(item => item.id === cleanId);
+            if (existingIdx >= 0) {
+              meetingHistory[existingIdx] = normalized;
+            } else {
+              meetingHistory.push(normalized);
+            }
+            importedCount++;
+          });
+
+          persistStorage();
+          renderHistoryList();
+          alert(`Berhasil mengimpor ${importedCount} sesi riwayat rapat.`);
+        } catch (err) {
+          console.error('Gagal mengimpor riwayat JSON:', err);
+          alert('Gagal membaca file JSON riwayat rapat.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
     function saveAndStartNewMeeting() {
       if (isRecording) {
         stopRecording();
       }
       syncCurrentSessionToHistory();
 
+      recordedAudioBlob = null;
+      recordedAudioChunks = [];
+      attachAudioToPlayer(null);
+      setAudioStatus('Belum ada rekaman audio');
+      updateAudioActionButtons();
+
       const newId = 'rapat_' + Date.now();
       currentSessionId = newId;
       transcriptEntries = [];
       editingEntryIndex = null;
-      refiningEntryIndex = null;
       isAutoScrollEnabled = true;
-      aiQueue = [];
       actionItems = [];
       currentInterim = '';
+      lastCommittedInterim = '';
       participantsArray = [...DEFAULT_SPEAKERS];
       activeSpeaker = DEFAULT_SPEAKERS[0];
       secondsElapsed = 0;
@@ -1258,9 +1553,7 @@
           currentSessionId = fallbackId;
           transcriptEntries = [];
           editingEntryIndex = null;
-          refiningEntryIndex = null;
           isAutoScrollEnabled = true;
-          aiQueue = [];
           actionItems = [];
           participantsArray = [...DEFAULT_SPEAKERS];
           activeSpeaker = DEFAULT_SPEAKERS[0];
@@ -1388,7 +1681,26 @@
       syncCurrentSessionToHistory();
     }
 
-    // Speech Recognition + Watchdog Anti-Macet + Auto Refresh + Rebuild Instance
+    function flushFastInterimBuffer() {
+      if (!isFastCaptureEnabled || !isRecording) return;
+      const cleanedInterim = applyCorrections(String(currentInterim || '').trim());
+      if (!cleanedInterim) return;
+
+      const words = cleanedInterim.split(/\s+/).filter(Boolean);
+      if (words.length < 5) return;
+
+      let deltaText = cleanedInterim;
+      if (lastCommittedInterim && cleanedInterim.toLowerCase().startsWith(lastCommittedInterim.toLowerCase())) {
+        deltaText = cleanedInterim.slice(lastCommittedInterim.length).trim();
+      }
+
+      if (deltaText.split(/\s+/).filter(Boolean).length >= 3) {
+        appendTranscriptText(deltaText, activeSpeaker);
+        lastCommittedInterim = cleanedInterim;
+      }
+    }
+
+    // Speech Recognition + Watchdog Anti-Macet + Auto Refresh Latar Belakang + Rebuild Instance
     function createSpeechRecognitionInstance() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRecognition) return null;
@@ -1405,7 +1717,7 @@
         if (isRecording) {
           document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
           document.getElementById('statusBadge').innerHTML = '● Merekam';
-          setMicHealth('Mikrofon aktif mendengarkan');
+          setMicHealth(isFastCaptureEnabled ? 'Mikrofon aktif (mode cepat)' : 'Mikrofon aktif mendengarkan');
         }
       };
 
@@ -1413,25 +1725,22 @@
         lastActivityTimestamp = Date.now();
         consecutiveStalls = 0;
         let interimTranscript = '';
-        let hasFinalUpdate = false;
-        let updatedEntryIndex = null;
 
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           if (event.results[i].isFinal) {
+            clearTimeout(fastCommitTimeout);
             const rawText = event.results[i][0].transcript.trim();
-            const text = applyCorrections(rawText);
-            const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-
-            if (text) {
-              const lastEntry = transcriptEntries[transcriptEntries.length - 1];
-              if (lastEntry && lastEntry.speaker === activeSpeaker) {
-                lastEntry.text = applyCorrections(`${lastEntry.text} ${text}`);
-                updatedEntryIndex = transcriptEntries.length - 1;
+            if (rawText) {
+              const cleanedFinal = applyCorrections(rawText);
+              if (lastCommittedInterim && cleanedFinal.toLowerCase().startsWith(lastCommittedInterim.toLowerCase())) {
+                const remainder = cleanedFinal.slice(lastCommittedInterim.length).trim();
+                if (remainder) {
+                  appendTranscriptText(remainder, activeSpeaker);
+                }
               } else {
-                transcriptEntries.push({ speaker: activeSpeaker, time: timeNow, text: text });
-                updatedEntryIndex = transcriptEntries.length - 1;
+                appendTranscriptText(cleanedFinal, activeSpeaker);
               }
-              hasFinalUpdate = true;
+              lastCommittedInterim = '';
             }
           } else {
             interimTranscript += event.results[i][0].transcript;
@@ -1439,12 +1748,12 @@
         }
         currentInterim = applyCorrections(interimTranscript);
         renderInterimBox();
-        if (hasFinalUpdate) {
-          renderTranscriptBox();
-          syncCurrentSessionToHistory();
-          if (updatedEntryIndex !== null) {
-            enqueueAutoAiRefinement(updatedEntryIndex);
-          }
+
+        clearTimeout(fastCommitTimeout);
+        if (isFastCaptureEnabled && currentInterim.trim()) {
+          fastCommitTimeout = setTimeout(() => {
+            flushFastInterimBuffer();
+          }, 950);
         }
       };
 
@@ -1454,8 +1763,10 @@
           isRecording = false;
           isRecognitionRunning = false;
           clearTimeout(restartTimeout);
+          clearTimeout(fastCommitTimeout);
           stopWatchdog();
           stopAutoRefresh();
+          stopAudioRecordingStream(false);
           stopTimer();
           document.getElementById('btnStop').classList.add('d-none');
           document.getElementById('btnStart').classList.remove('d-none');
@@ -1473,13 +1784,17 @@
 
       rec.onend = function() {
         isRecognitionRunning = false;
+        clearTimeout(fastCommitTimeout);
+        if (isFastCaptureEnabled && currentInterim.trim()) {
+          flushFastInterimBuffer();
+        }
         currentInterim = '';
+        lastCommittedInterim = '';
         renderInterimBox();
         if (isRecording) {
-          setMicHealth('Menyambungkan ulang mikrofon...');
           restartTimeout = setTimeout(() => {
             safeStartRecognition();
-          }, 350);
+          }, 150);
         }
       };
 
@@ -1501,27 +1816,38 @@
           if (isRecording && !isRecognitionRunning) {
             try { recognition.start(); } catch (_) {}
           }
-        }, 650);
+        }, 450);
       }
     }
 
     function forceRefreshRecognition(manualTrigger = false, autoCycle = false) {
       if (!isRecording) return;
       clearTimeout(restartTimeout);
+      clearTimeout(fastCommitTimeout);
+
+      if (currentInterim.trim()) {
+        flushFastInterimBuffer();
+      }
       currentInterim = '';
+      lastCommittedInterim = '';
       renderInterimBox();
+
       if (!autoCycle) {
         consecutiveStalls++;
       }
 
       if (manualTrigger) {
-        setMicHealth('Menyegarkan sesi mikrofon...', true);
-      } else if (autoCycle) {
-        setMicHealth('Penyegaran mikrofon otomatis...');
+        setMicHealth('Menyegarkan mic di latar belakang...');
       }
 
       if (recognition) {
-        try { recognition.abort(); } catch (_) {}
+        try {
+          if (autoCycle && isRecognitionRunning) {
+            recognition.stop();
+          } else {
+            recognition.abort();
+          }
+        } catch (_) {}
       }
 
       if (autoCycle || consecutiveStalls >= 2 || !recognition) {
@@ -1531,7 +1857,7 @@
       isRecognitionRunning = false;
       restartTimeout = setTimeout(() => {
         safeStartRecognition();
-      }, 300);
+      }, 150);
     }
 
     function startWatchdog() {
@@ -1540,9 +1866,8 @@
       watchdogInterval = setInterval(() => {
         if (!isRecording) return;
         const idleMs = Date.now() - lastActivityTimestamp;
-        if (!isRecognitionRunning || idleMs > STALL_TIMEOUT_MS) {
+        if (editingEntryIndex === null && (!isRecognitionRunning || idleMs > STALL_TIMEOUT_MS)) {
           lastActivityTimestamp = Date.now();
-          setMicHealth('Sesi terdeteksi diam, menyegarkan otomatis...', true);
           forceRefreshRecognition(false, false);
         }
       }, 5000);
@@ -1557,15 +1882,18 @@
       lastAutoRefreshTimestamp = Date.now();
       autoRefreshInterval = setInterval(() => {
         if (!isRecording || !isRecognitionRunning) return;
-        if (currentInterim || editingEntryIndex !== null) return;
+        const hasActiveSpeech = Boolean(currentInterim && currentInterim.trim());
+        if (hasActiveSpeech || editingEntryIndex !== null) return;
 
-        const now = Date.now();
-        if (now - lastAutoRefreshTimestamp >= AUTO_REFRESH_INTERVAL_MS) {
-          lastAutoRefreshTimestamp = now;
-          lastActivityTimestamp = now;
+        const idleSinceLastResult = Date.now() - lastActivityTimestamp;
+        const elapsedSinceCycle = Date.now() - lastAutoRefreshTimestamp;
+
+        if (elapsedSinceCycle >= AUTO_REFRESH_INTERVAL_MS && idleSinceLastResult >= SILENCE_WINDOW_MS) {
+          lastAutoRefreshTimestamp = Date.now();
+          lastActivityTimestamp = Date.now();
           forceRefreshRecognition(false, true);
         }
-      }, 6000);
+      }, 2000);
     }
 
     function stopAutoRefresh() {
@@ -1647,7 +1975,7 @@
 
     function renderTranscriptBox() {
       const box = document.getElementById('transcriptBox');
-      const canAutoScroll = editingEntryIndex === null && refiningEntryIndex === null && isAutoScrollEnabled;
+      const canAutoScroll = editingEntryIndex === null && isAutoScrollEnabled;
       const searchVal = document.getElementById('searchInput').value.toLowerCase();
       let htmlContent = '';
       
@@ -1658,7 +1986,6 @@
       indexedEntries.forEach(({ entry, idx }) => {
         const initial = entry.speaker.charAt(0).toUpperCase();
         const isEditing = editingEntryIndex === idx;
-        const isRefining = refiningEntryIndex === idx;
 
         if (isEditing) {
           const speakerList = participantsArray.includes(entry.speaker)
@@ -1692,9 +2019,6 @@
                 </div>
                 <div class="d-flex align-items-center gap-1">
                   <span class="transcript-time me-1">${escapeHtml(entry.time)}</span>
-                  <button type="button" class="btn-edit-entry text-info" title="Perbaiki dengan AI" ${isRefining ? 'disabled' : ''} onclick="refineEntryWithAI(${idx})">
-                    <i class="fas ${isRefining ? 'fa-spinner fa-spin' : 'fa-robot'}"></i>
-                  </button>
                   <button type="button" class="btn-edit-entry" title="Edit teks atau pembicara" onclick="startEditingEntry(${idx})">
                     <i class="fas fa-pen"></i>
                   </button>
@@ -1716,15 +2040,10 @@
 
     function addManualEntry() {
       const input = document.getElementById('manualInput');
-      const text = applyCorrections(input.value.trim());
+      const text = input.value.trim();
       if (text) {
-        const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-        transcriptEntries.push({ speaker: activeSpeaker, time: timeNow, text: text });
-        const newIdx = transcriptEntries.length - 1;
+        appendTranscriptText(text, activeSpeaker);
         input.value = '';
-        renderTranscriptBox();
-        syncCurrentSessionToHistory();
-        enqueueAutoAiRefinement(newIdx);
       }
     }
     function handleManualKey(e) { if(e.key==='Enter') addManualEntry(); }
@@ -1764,39 +2083,55 @@
       });
     }
 
-    function startRecording() {
+    async function startRecording() {
       if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
         return alert('Gunakan Google Chrome!');
       }
       if (!recognition) {
         recognition = createSpeechRecognitionInstance();
       }
+      syncFastCaptureSetting();
       isRecording = true;
       consecutiveStalls = 0;
+      lastCommittedInterim = '';
       document.getElementById('btnStart').classList.add('d-none');
       document.getElementById('btnStop').classList.remove('d-none');
       document.getElementById('btnRefreshMic').classList.remove('d-none');
       document.getElementById('statusBadge').className = 'badge bg-danger rounded-pill px-2 py-1';
       document.getElementById('statusBadge').innerHTML = '● Merekam';
       setMicHealth('Menghubungkan ke mikrofon...');
+
       startTimer();
       startWatchdog();
       startAutoRefresh();
       safeStartRecognition();
+
+      setTimeout(() => {
+        if (isRecording) {
+          startAudioRecordingStream();
+        }
+      }, 350);
     }
 
     function stopRecording() {
       isRecording = false;
       isRecognitionRunning = false;
       clearTimeout(restartTimeout);
+      clearTimeout(fastCommitTimeout);
       stopWatchdog();
       stopAutoRefresh();
+      if (isFastCaptureEnabled && currentInterim.trim()) {
+        flushFastInterimBuffer();
+      }
+      stopAudioRecordingStream(true);
+
       if (recognition) {
         try { recognition.abort(); } catch (e) {
           try { recognition.stop(); } catch (_) {}
         }
       }
       currentInterim = '';
+      lastCommittedInterim = '';
       renderInterimBox();
       stopTimer();
       document.getElementById('btnStop').classList.add('d-none');
@@ -1809,13 +2144,19 @@
 
     function clearTranscript() {
       if (confirm('Bersihkan seluruh data pada sesi rapat aktif ini?')) {
+        stopAudioRecordingStream(false);
+        recordedAudioBlob = null;
+        recordedAudioChunks = [];
+        attachAudioToPlayer(null);
+        setAudioStatus('Belum ada rekaman audio');
+        updateAudioActionButtons();
+
         transcriptEntries = [];
         editingEntryIndex = null;
-        refiningEntryIndex = null;
         isAutoScrollEnabled = true;
-        aiQueue = [];
         actionItems = [];
         currentInterim = '';
+        lastCommittedInterim = '';
         secondsElapsed = 0;
         document.getElementById('timerDisplay').textContent = '00:00:00';
         renderTranscriptBox();
@@ -1879,8 +2220,9 @@
     }
 
     // Init & Restore Data
-    loadAiConfigToUI();
+    syncFastCaptureSetting();
     loadFromLocalStorage();
+    updateAudioActionButtons();
   </script>
 </body>
 </html>
